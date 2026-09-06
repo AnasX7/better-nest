@@ -4,6 +4,7 @@ import { authRecipe } from './recipes/auth'
 import { docsRecipe } from './recipes/docs'
 import { frontendRecipe } from './recipes/frontend'
 import { apiRecipe } from './recipes/api'
+import { validationRecipe } from './recipes/validation'
 import { composeProject } from './composers/index'
 import { runAddonEngine } from '../addons/index'
 import { copyTemplate } from '../utils/template'
@@ -16,9 +17,15 @@ export const recipes: Recipe[] = [
   docsRecipe,
   frontendRecipe,
   apiRecipe,
+  validationRecipe,
 ]
 
 export async function executeGenerator(config: ProjectConfig): Promise<void> {
+  // If class-validator is selected, enforce api: 'none' (oRPC requires Standard Schema / Zod)
+  if (config.validation === 'class-validator') {
+    config.api = 'none'
+  }
+
   // 1. Copy base template
   const baseTemplate = config.arch === 'monorepo' ? 'fullstack-monorepo' : 'api'
 

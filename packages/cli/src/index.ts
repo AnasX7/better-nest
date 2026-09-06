@@ -35,6 +35,7 @@ import {
   type AuthProvider,
   type ApiDocs,
   type ApiType,
+  type ValidationLibrary,
   type ProjectConfig,
 } from './generator'
 
@@ -51,6 +52,10 @@ async function main() {
     .option(
       '--frontend <frontend>',
       'Frontend framework (next, tanstack-start, tanstack-router, none)',
+    )
+    .option(
+      '--validation <library>',
+      'Schema validation library (zod, class-validator)',
     )
     .option('--api <api>', 'API / Type-Safety transport (orpc, none)')
     .option('--http <httpAdapter>', 'HTTP platform adapter (fastify, express)')
@@ -196,10 +201,49 @@ async function main() {
     }
   }
 
-  // 4. Resolve API / Type-Safety Transport Layer
+  // 4. Resolve Schema Validation Library
+  let validation: ValidationLibrary = cliOpts.validation as ValidationLibrary
+  if (!validation || !['zod', 'class-validator'].includes(validation)) {
+    if (cliOpts.yes) {
+      validation = 'zod'
+    } else {
+      const response = await select({
+        message: 'Select schema validation library:',
+        options: [
+          {
+            value: 'zod',
+            label: 'Zod (Standard Schema v1)',
+            hint: 'Recommended - End-to-end type sharing with frontend & oRPC',
+          },
+          {
+            value: 'class-validator',
+            label: 'class-validator',
+            hint: 'Traditional NestJS class-transformer decorators',
+          },
+        ],
+      })
+      if (isCancel(response)) {
+        cancel('Operation cancelled.')
+        process.exit(0)
+      }
+      validation = response as ValidationLibrary
+    }
+  }
+
+  // Check compatibility
+  if (cliOpts.api === 'orpc' && validation === 'class-validator') {
+    cancel(
+      'Invalid combination: oRPC requires Standard Schema (Zod) and cannot be used with class-validator.',
+    )
+    process.exit(1)
+  }
+
+  // 5. Resolve API / Type-Safety Transport Layer
   let api: ApiType = cliOpts.api as ApiType
   if (arch === 'monorepo') {
-    if (!api || !['orpc', 'none'].includes(api)) {
+    if (validation === 'class-validator') {
+      api = 'none'
+    } else if (!api || !['orpc', 'none'].includes(api)) {
       if (cliOpts.yes) {
         api = 'orpc'
       } else {
@@ -229,7 +273,7 @@ async function main() {
     api = 'none'
   }
 
-  // 5. Resolve HTTP Platform Adapter
+  // 6. Resolve HTTP Platform Adapter
   let http: HttpAdapter = cliOpts.http as HttpAdapter
   if (!http || !['fastify', 'express'].includes(http)) {
     if (cliOpts.yes) {
@@ -258,7 +302,7 @@ async function main() {
     }
   }
 
-  // 6. Resolve Database & ORM
+  // 7. Resolve Database & ORM
   let db: Database = cliOpts.db as Database
   if (!db || !['postgres', 'sqlite', 'none'].includes(db)) {
     if (cliOpts.yes) {
@@ -290,7 +334,7 @@ async function main() {
 
   const orm: Orm = db === 'none' ? 'none' : 'drizzle'
 
-  // 7. Resolve Authentication
+  // 8. Resolve Authentication
   let auth: AuthProvider = cliOpts.auth as AuthProvider
   if (!auth || !['better-auth', 'none'].includes(auth)) {
     if (cliOpts.yes) {
@@ -315,7 +359,7 @@ async function main() {
     }
   }
 
-  // 8. Resolve API Documentation
+  // 9. Resolve API Documentation
   let docs: ApiDocs = cliOpts.docs as ApiDocs
   if (!docs || !['scalar', 'swagger', 'none'].includes(docs)) {
     if (cliOpts.yes) {
@@ -345,7 +389,7 @@ async function main() {
     }
   }
 
-  // 9. Resolve Package Manager
+  // 10. Resolve Package Manager
   let pm: PackageManager = cliOpts.pm as PackageManager
   if (!pm || !['bun', 'pnpm', 'npm'].includes(pm)) {
     if (cliOpts.yes) {
@@ -380,7 +424,7 @@ async function main() {
     }
   }
 
-  // 10. Resolve Git
+  // 11. Resolve Git
   let shouldGit: boolean = cliOpts.git !== undefined ? cliOpts.git : true
   if (cliOpts.git === undefined && !cliOpts.yes) {
     const response = await confirm({
@@ -394,7 +438,7 @@ async function main() {
     shouldGit = response
   }
 
-  // 11. Resolve Addons
+  // 12. Resolve Addons
   const hasSpecificAddonFlag =
     cliOpts.docker !== undefined ||
     cliOpts.husky !== undefined ||
@@ -445,7 +489,7 @@ async function main() {
   if (cliOpts.mcp === true && !selectedAddons.includes('mcp'))
     selectedAddons.push('mcp')
 
-  // 12. Resolve Install
+  // 13. Resolve Install
   let shouldInstall: boolean =
     cliOpts.install !== undefined ? cliOpts.install : true
   if (cliOpts.install === undefined && !cliOpts.yes) {
@@ -467,6 +511,7 @@ async function main() {
     pm,
     arch,
     frontend,
+    validation,
     api,
     http,
     db,
@@ -498,53 +543,44 @@ async function main() {
     // Install dependencies
     if (shouldInstall) {
       s.message(`Installing dependencies with ${pm}...`)
-      try {
-        execSync(getInstallCommand(pm), { cwd: targetDir, stdio: 'ignore' })
-      } catch {
-        // Continue if install fails (offline/network)
-      }
+      const installCmd = getInstallCommand(pm)
+      execSync(installCmd, { cwd: targetDir, stdio: 'pipe' })
 
-      // Setup Husky hooks
-      if (shouldGit && selectedAddons.includes('husky')) {
-        s.message('Setting up Git hooks with Husky...')
+      // Setup Husky hooks if selected
+      if (selectedAddons.includes('husky') && shouldGit) {
+        s.message('Setting up Husky Git hooks...')
         setupHusky(targetDir, pm)
       }
     }
 
-    s.stop(pc.green('Project scaffolded successfully!'))
-
-    const nextSteps = [
-      `cd ${projectName}`,
-      ...(shouldInstall ? [] : [getInstallCommand(pm)]),
-      getRunCommand(pm, 'dev'),
-    ]
-
-    const summary = [
-      pc.dim(`Architecture:      ${pc.cyan(arch)}`),
-      pc.dim(`Frontend:          ${pc.cyan(frontend)}`),
-      ...(arch === 'monorepo'
-        ? [pc.dim(`API Transport:     ${pc.cyan(api)}`)]
-        : []),
-      pc.dim(`HTTP Adapter:      ${pc.cyan(http)}`),
-      pc.dim(`Database & ORM:    ${pc.cyan(`${db} + ${orm}`)}`),
-      pc.dim(`Auth:              ${pc.cyan(auth)}`),
-      pc.dim(`Docs:              ${pc.cyan(docs)}`),
-      pc.dim(`Package Manager:   ${pc.cyan(pm)}`),
-      pc.dim(
-        `Addons:            ${pc.cyan(selectedAddons.length > 0 ? selectedAddons.join(', ') : 'none')}`,
+    s.stop(
+      pc.green(
+        `Project ${projectName} scaffolded successfully with ${arch} architecture!`,
       ),
-      '',
-      ...nextSteps.map((step) => pc.cyan(`  $ ${step}`)),
-    ]
+    )
 
-    note(summary.join('\n'), 'Project Stack & Next Steps:')
+    // Final instructions
+    const runDevCmd = getRunCommand(pm, 'dev')
+    const cdCmd = `cd ${projectName}`
 
-    outro(pc.bold(pc.green('Happy coding with Better-Nest! 🚀')))
+    note(
+      `${pc.bold('Next steps:')}\n` +
+        `  ${pc.cyan(cdCmd)}\n` +
+        (!shouldInstall ? `  ${pc.cyan(getInstallCommand(pm))}\n` : '') +
+        `  ${pc.cyan(runDevCmd)}\n\n` +
+        `${pc.dim('Happy building with Better-Nest! 🚀')}`,
+      'Success',
+    )
+
+    outro(pc.magenta('Crafted for peak NestJS developer velocity.'))
   } catch (error) {
     s.stop(pc.red('Scaffolding failed.'))
-    cancel(`Error: ${error instanceof Error ? error.message : String(error)}`)
+    console.error(error)
     process.exit(1)
   }
 }
 
-main().catch(console.error)
+main().catch((err) => {
+  console.error(err)
+  process.exit(1)
+})

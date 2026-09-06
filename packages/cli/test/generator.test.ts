@@ -497,4 +497,123 @@ describe('create-better-nest Generator Engine', () => {
     )
     expect(postsController).toContain('@Implement')
   })
+  it('scaffolds Standalone with class-validator (ValidationPipe, class DTOs, dependencies)', async () => {
+    const cvConfig: ProjectConfig = {
+      projectName: 'test-standalone-cv',
+      targetDir: tempDir,
+      arch: 'standalone',
+      frontend: 'none',
+      validation: 'class-validator',
+      http: 'fastify',
+      db: 'postgres',
+      orm: 'drizzle',
+      auth: 'better-auth',
+      docs: 'scalar',
+      pm: 'bun',
+      git: false,
+      install: false,
+      addons: [],
+    }
+
+    await executeGenerator(cvConfig)
+
+    // Verify package.json has class-validator & class-transformer
+    const pkg = await fs.readJson(path.join(tempDir, 'package.json'))
+    expect(pkg.dependencies).toHaveProperty('class-validator')
+    expect(pkg.dependencies).toHaveProperty('class-transformer')
+
+    // Verify main.ts uses ValidationPipe instead of StandardSchemaValidationPipe
+    const mainContent = await fs.readFile(
+      path.join(tempDir, 'src/main.ts'),
+      'utf8',
+    )
+    expect(mainContent).toContain('ValidationPipe')
+    expect(mainContent).not.toContain('StandardSchemaValidationPipe')
+
+    // Verify posts DTOs use class-validator decorators
+    const createDto = await fs.readFile(
+      path.join(tempDir, 'src/posts/dto/create-post.dto.ts'),
+      'utf8',
+    )
+    expect(createDto).toContain('class CreatePostDto')
+    expect(createDto).toContain('@IsString()')
+    expect(createDto).toContain('@MinLength(3')
+
+    // Verify posts controller uses @Body() without schema
+    const postsController = await fs.readFile(
+      path.join(tempDir, 'src/posts/posts.controller.ts'),
+      'utf8',
+    )
+    expect(postsController).toContain('@Body() body: CreatePostDto')
+    expect(postsController).not.toContain('createPostSchema')
+
+    // Verify app controller uses class-validator EchoDto
+    const appController = await fs.readFile(
+      path.join(tempDir, 'src/app.controller.ts'),
+      'utf8',
+    )
+    expect(appController).toContain('class EchoDto')
+    expect(appController).toContain('@IsString()')
+    expect(appController).toContain('@Body() body: EchoDto')
+  })
+
+  it('scaffolds Monorepo with class-validator (contracts DTOs, enforces api: "none")', async () => {
+    const cvMonorepoConfig: ProjectConfig = {
+      projectName: 'test-monorepo-cv',
+      targetDir: tempDir,
+      arch: 'monorepo',
+      frontend: 'next',
+      validation: 'class-validator',
+      http: 'fastify',
+      db: 'postgres',
+      orm: 'drizzle',
+      auth: 'better-auth',
+      docs: 'scalar',
+      pm: 'bun',
+      git: false,
+      install: false,
+      addons: [],
+    }
+
+    await executeGenerator(cvMonorepoConfig)
+
+    // Verify apps/server has class-validator & class-transformer
+    const serverPkg = await fs.readJson(
+      path.join(tempDir, 'apps/server/package.json'),
+    )
+    expect(serverPkg.dependencies).toHaveProperty('class-validator')
+    expect(serverPkg.dependencies).toHaveProperty('class-transformer')
+
+    // Verify packages/contracts has class-validator
+    const contractsPkg = await fs.readJson(
+      path.join(tempDir, 'packages/contracts/package.json'),
+    )
+    expect(contractsPkg.dependencies).toHaveProperty('class-validator')
+
+    // Verify main.ts uses ValidationPipe
+    const mainContent = await fs.readFile(
+      path.join(tempDir, 'apps/server/src/main.ts'),
+      'utf8',
+    )
+    expect(mainContent).toContain('ValidationPipe')
+    expect(mainContent).not.toContain('StandardSchemaValidationPipe')
+
+    // Verify packages/contracts/src/posts.ts exports class CreatePostDto
+    const contractsPosts = await fs.readFile(
+      path.join(tempDir, 'packages/contracts/src/posts.ts'),
+      'utf8',
+    )
+    expect(contractsPosts).toContain('class CreatePostDto')
+    expect(contractsPosts).toContain('@IsString()')
+
+    // Verify apps/server/src/posts/posts.controller.ts uses clean @Body()
+    const postsController = await fs.readFile(
+      path.join(tempDir, 'apps/server/src/posts/posts.controller.ts'),
+      'utf8',
+    )
+    expect(postsController).toContain('@Body() body: CreatePostDto')
+
+    // Verify api: "none" was enforced (packages/api removed)
+    expect(await fs.pathExists(path.join(tempDir, 'packages/api'))).toBe(false)
+  })
 })

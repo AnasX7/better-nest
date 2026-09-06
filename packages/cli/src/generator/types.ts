@@ -8,6 +8,7 @@ export type Orm = 'drizzle' | 'none'
 export type AuthProvider = 'better-auth' | 'none'
 export type ApiDocs = 'scalar' | 'swagger' | 'none'
 export type ApiType = 'orpc' | 'none'
+export type ValidationLibrary = 'zod' | 'class-validator'
 
 export interface ProjectConfig {
   projectName: string
@@ -21,6 +22,7 @@ export interface ProjectConfig {
   auth: AuthProvider
   docs: ApiDocs
   api?: ApiType
+  validation?: ValidationLibrary
   git: boolean
   addons: string[]
   install?: boolean

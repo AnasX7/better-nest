@@ -6,6 +6,7 @@ export function composeMainContent(config: ProjectConfig): string {
   const isMonorepo = config.arch === 'monorepo'
   const isFastify = config.http !== 'express'
   const docs = config.docs || 'scalar'
+  const isClassValidator = config.validation === 'class-validator'
 
   // Imports
   const imports: string[] = ["import { NestFactory } from '@nestjs/core'"]
@@ -34,8 +35,15 @@ export function composeMainContent(config: ProjectConfig): string {
     }
   }
 
+  if (isClassValidator) {
+    imports.push("import { ValidationPipe } from '@nestjs/common'")
+  } else {
+    imports.push(
+      "import { StandardSchemaValidationPipe } from '@nestjs/common'",
+    )
+  }
+
   imports.push(
-    "import { StandardSchemaValidationPipe } from '@nestjs/common'",
     "import { Logger } from 'nestjs-pino'",
     "import { HttpExceptionFilter } from '@/common/filters/http-exception.filter'",
   )
@@ -77,6 +85,10 @@ export function composeMainContent(config: ProjectConfig): string {
 
   // Docs Exclude Prefix
   const excludePrefix = docs !== 'none' ? "['health', 'docs']" : "['health']"
+
+  const globalPipe = isClassValidator
+    ? '  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }))'
+    : '  app.useGlobalPipes(new StandardSchemaValidationPipe())'
 
   // Config Service & CORS
   const configResolution = isMonorepo
@@ -161,7 +173,7 @@ ${middleware}
     exclude: ${excludePrefix},
   })
 
-  app.useGlobalPipes(new StandardSchemaValidationPipe())
+${globalPipe}
   app.useGlobalFilters(new HttpExceptionFilter())
 
 ${configResolution}
