@@ -167,6 +167,16 @@ async function adaptStandaloneDocker(ctx: AddonContext) {
       content = applyRedisToCompose(content)
     }
 
+    // Handle Cloud Storage & MinIO
+    if (ctx.selectedAddons.includes('storage')) {
+      content = applyMinioToCompose(content)
+    }
+
+    // Handle Cloud Storage & MinIO
+    if (ctx.selectedAddons.includes('storage')) {
+      content = applyMinioToCompose(content)
+    }
+
     await fs.writeFile(composePath, content, 'utf8')
   }
 }
@@ -308,6 +318,11 @@ CMD ["node", "apps/web/dist/server/index.mjs"]
       content = applyRedisToCompose(content)
     }
 
+    // Handle Cloud Storage & MinIO
+    if (ctx.selectedAddons.includes('storage')) {
+      content = applyMinioToCompose(content)
+    }
+
     await fs.writeFile(composePath, content, 'utf8')
   }
 }
@@ -341,6 +356,44 @@ function applyRedisToCompose(content: string): string {
     content = content.replace(/(volumes:\n)/, `  redisdata:\n`)
   } else {
     content += '\nvolumes:\n  redisdata:\n'
+  }
+  return content
+}
+
+function applyMinioToCompose(content: string): string {
+  const minioService = `  minio:
+    image: minio/minio:RELEASE.2024-11-07T00-52-28Z
+    restart: unless-stopped
+    ports:
+      - '9000:9000'
+      - '9001:9001'
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data --console-address :9001
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ['CMD', 'curl', '-f', 'http://localhost:9000/minio/health/live']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+`
+  content = content.replace(/(services:\n)/, `${minioService}\n`)
+  content = content.replace(
+    /(environment:\n)/,
+    `      S3_ENDPOINT: http://minio:9000\n      S3_ACCESS_KEY_ID: minioadmin\n      S3_SECRET_ACCESS_KEY: minioadmin\n      S3_BUCKET: better-nest\n      S3_REGION: us-east-1\n      S3_FORCE_PATH_STYLE: 'true'\n`,
+  )
+  if (content.includes('depends_on:')) {
+    content = content.replace(
+      /(depends_on:\n)/,
+      `      minio:\n        condition: service_healthy\n`,
+    )
+  }
+  if (content.includes('volumes:\n')) {
+    content = content.replace(/(volumes:\n)/, `  miniodata:\n`)
+  } else {
+    content += '\nvolumes:\n  miniodata:\n'
   }
   return content
 }

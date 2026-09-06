@@ -3,6 +3,7 @@ import { dockerAddon } from './docker'
 import { mcpAddon } from './mcp'
 import { bullmqAddon } from './bullmq'
 import { cacheAddon } from './cache'
+import { storageAddon } from './storage'
 import type { Addon, AddonContext } from './types'
 
 export const availableAddons: Addon[] = [
@@ -11,6 +12,7 @@ export const availableAddons: Addon[] = [
   mcpAddon,
   bullmqAddon,
   cacheAddon,
+  storageAddon,
 ]
 
 export function getAddonOptions() {
@@ -39,3 +41,4 @@ export { cacheAddon } from './cache'
 export { dockerAddon } from './docker'
 export { huskyAddon } from './husky'
 export { mcpAddon } from './mcp'
+export { storageAddon } from './storage'

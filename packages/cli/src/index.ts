@@ -79,12 +79,14 @@ async function main() {
     .option('--no-bullmq', 'Skip BullMQ setup')
     .option('--cache', 'Include @nestjs/cache-manager setup')
     .option('--no-cache', 'Skip Cache Manager setup')
+    .option('--storage', 'Include Cloud Storage (S3 / R2 / MinIO) setup')
+    .option('--no-storage', 'Skip Cloud Storage setup')
     .option('--git', 'Initialize a git repository')
     .option('--no-git', 'Skip git repository initialization')
     .option('--install', 'Install dependencies')
     .option('--no-install', 'Skip dependency installation')
     .option('-y, --yes', 'Skip prompts and use defaults')
-    .version('0.1.0')
+    .version('0.2.0')
 
   program.parse()
 
@@ -455,6 +457,7 @@ async function main() {
     cliOpts.mcp !== undefined ||
     cliOpts.bullmq !== undefined ||
     cliOpts.cache !== undefined ||
+    cliOpts.storage !== undefined ||
     cliOpts.addons !== undefined
 
   let selectedAddons: string[] = []
@@ -508,6 +511,10 @@ async function main() {
     selectedAddons = selectedAddons.filter((a) => a !== 'cache')
   if (cliOpts.cache === true && !selectedAddons.includes('cache'))
     selectedAddons.push('cache')
+  if (cliOpts.storage === false)
+    selectedAddons = selectedAddons.filter((a) => a !== 'storage')
+  if (cliOpts.storage === true && !selectedAddons.includes('storage'))
+    selectedAddons.push('storage')
 
   // 13. Resolve Install
   let shouldInstall: boolean =

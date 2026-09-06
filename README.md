@@ -22,17 +22,17 @@ npx create-better-nest@latest
 
 ## ✨ What's Inside
 
-| Domain                | Highlights                                                                                         |
-| :-------------------- | :------------------------------------------------------------------------------------------------- |
-| **Architecture**      | **Standalone NestJS API** or **Turborepo Fullstack Monorepo**                                      |
-| **Type Safety & RPC** | **oRPC** router contracts (`@repo/contracts`) + typed client & React Query hooks (`@repo/api`)     |
-| **Databases**         | **PostgreSQL** & **SQLite** (via Drizzle ORM) or **MongoDB** (via `@nestjs/mongoose` + `mongoose`) |
-| **Validation**        | **Zod** (Standard Schema pipe) or **class-validator** (classic NestJS `ValidationPipe`)            |
-| **Auth**              | **Better Auth** with native Drizzle or MongoDB adapters                                            |
-| **HTTP Layer**        | **Fastify** (high performance default) or **Express**                                              |
-| **Frontend**          | **Next.js 16 App Router** (with Tailwind CSS v4 & shadcn/ui), **TanStack Start**, or pure backend  |
-| **Addons**            | **BullMQ & Redis**, **Cache Manager**, **Docker Compose**, **Husky**, and **AI Agent MCP**         |
-| **Tooling**           | **Oxlint** & **Oxfmt** (Rust-based ultra-fast linter & formatter) + **Vitest** + **Rspack**        |
+| Domain                | Highlights                                                                                                                  |
+| :-------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
+| **Architecture**      | **Standalone NestJS API** or **Turborepo Fullstack Monorepo**                                                               |
+| **Type Safety & RPC** | **oRPC** router contracts (`@repo/contracts`) + typed client & React Query hooks (`@repo/api`)                              |
+| **Databases**         | **PostgreSQL** & **SQLite** (via Drizzle ORM) or **MongoDB** (via `@nestjs/mongoose` + `mongoose`)                          |
+| **Validation**        | **Zod** (Standard Schema pipe) or **class-validator** (classic NestJS `ValidationPipe`)                                     |
+| **Auth**              | **Better Auth** with native Drizzle or MongoDB adapters                                                                     |
+| **HTTP Layer**        | **Fastify** (high performance default) or **Express**                                                                       |
+| **Frontend**          | **Next.js 16 App Router** (with Tailwind CSS v4 & shadcn/ui), **TanStack Start**, or pure backend                           |
+| **Addons**            | **BullMQ & Redis**, **Cache Manager**, **Cloud Storage (S3/R2/MinIO)**, **Docker Compose**, **Husky**, and **AI Agent MCP** |
+| **Tooling**           | **Oxlint** & **Oxfmt** (Rust-based ultra-fast linter & formatter) + **Vitest** + **Rspack**                                 |
 
 ---
 
@@ -58,6 +58,7 @@ bun create better-nest@latest my-app \
   --docs scalar \
   --bullmq \
   --cache \
+  --storage \
   --docker \
   --pm bun \
   --install
@@ -80,6 +81,7 @@ bun create better-nest@latest my-app \
 - `--mcp / --no-mcp`
 - `--bullmq / --no-bullmq`
 - `--cache / --no-cache`
+- `--storage / --no-storage`
 - `--git / --no-git`
 - `--install / --no-install`
 - `-y, --yes`

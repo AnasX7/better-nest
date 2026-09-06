@@ -900,4 +900,116 @@ describe('create-better-nest Generator Engine', () => {
     expect(dockerCompose).toContain('redis:')
     expect(dockerCompose).toContain('image: redis:7-alpine')
   })
+  it('scaffolds Standalone with Cloud Storage addon and MinIO in Docker', async () => {
+    const storageConfig: ProjectConfig = {
+      projectName: 'test-standalone-storage',
+      targetDir: tempDir,
+      arch: 'standalone',
+      frontend: 'none',
+      http: 'fastify',
+      db: 'postgres',
+      orm: 'drizzle',
+      auth: 'better-auth',
+      docs: 'scalar',
+      pm: 'bun',
+      git: false,
+      install: false,
+      addons: ['docker', 'storage'],
+    }
+
+    await executeGenerator(storageConfig)
+
+    // Verify dependencies
+    const pkg = await fs.readJson(path.join(tempDir, 'package.json'))
+    expect(pkg.dependencies).toHaveProperty('@aws-sdk/client-s3')
+    expect(pkg.dependencies).toHaveProperty('@aws-sdk/s3-request-presigner')
+
+    // Verify storage service and module
+    expect(
+      await fs.pathExists(path.join(tempDir, 'src/storage/storage.service.ts')),
+    ).toBe(true)
+    const storageService = await fs.readFile(
+      path.join(tempDir, 'src/storage/storage.service.ts'),
+      'utf8',
+    )
+    expect(storageService).toContain('class StorageService')
+    expect(storageService).toContain('getPresignedUploadUrl')
+    expect(storageService).toContain('getPresignedDownloadUrl')
+
+    const storageModule = await fs.readFile(
+      path.join(tempDir, 'src/storage/storage.module.ts'),
+      'utf8',
+    )
+    expect(storageModule).toContain('export class StorageModule')
+
+    // Verify app.module.ts registers StorageModule
+    const appModule = await fs.readFile(
+      path.join(tempDir, 'src/app.module.ts'),
+      'utf8',
+    )
+    expect(appModule).toContain('StorageModule')
+
+    // Verify .env has S3 configurations
+    const env = await fs.readFile(path.join(tempDir, '.env'), 'utf8')
+    expect(env).toContain('S3_BUCKET=better-nest')
+    expect(env).toContain('S3_ENDPOINT=http://localhost:9000')
+
+    // Verify docker-compose has minio
+    const dockerCompose = await fs.readFile(
+      path.join(tempDir, 'docker-compose.yml'),
+      'utf8',
+    )
+    expect(dockerCompose).toContain('minio:')
+    expect(dockerCompose).toContain('miniodata:')
+  })
+
+  it('scaffolds Monorepo with Cloud Storage addon in apps/server', async () => {
+    const monorepoStorageConfig: ProjectConfig = {
+      projectName: 'test-monorepo-storage',
+      targetDir: tempDir,
+      arch: 'monorepo',
+      frontend: 'next',
+      api: 'orpc',
+      http: 'fastify',
+      db: 'postgres',
+      orm: 'drizzle',
+      auth: 'better-auth',
+      docs: 'scalar',
+      pm: 'bun',
+      git: false,
+      install: false,
+      addons: ['docker', 'storage'],
+    }
+
+    await executeGenerator(monorepoStorageConfig)
+
+    // Verify apps/server dependencies
+    const serverPkg = await fs.readJson(
+      path.join(tempDir, 'apps/server/package.json'),
+    )
+    expect(serverPkg.dependencies).toHaveProperty('@aws-sdk/client-s3')
+    expect(serverPkg.dependencies).toHaveProperty(
+      '@aws-sdk/s3-request-presigner',
+    )
+
+    // Verify apps/server storage service
+    expect(
+      await fs.pathExists(
+        path.join(tempDir, 'apps/server/src/storage/storage.service.ts'),
+      ),
+    ).toBe(true)
+
+    const serverAppModule = await fs.readFile(
+      path.join(tempDir, 'apps/server/src/app.module.ts'),
+      'utf8',
+    )
+    expect(serverAppModule).toContain('StorageModule')
+
+    // Verify docker-compose has minio
+    const dockerCompose = await fs.readFile(
+      path.join(tempDir, 'docker-compose.yml'),
+      'utf8',
+    )
+    expect(dockerCompose).toContain('minio:')
+  })
 })

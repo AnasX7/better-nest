@@ -16,9 +16,10 @@
   - Production `mongo:7-jammy` service and volumes in Docker Compose.
 - **Validation Library Selection (`--validation zod | class-validator`)**:
   - Choice between `zod` (using Standard Schema validation) and `class-validator` (using classic NestJS `ValidationPipe`).
-- **New Production Addons (`--bullmq`, `--cache`)**:
+- **New Production Addons (`--bullmq`, `--cache`, `--storage`)**:
   - **BullMQ Addon**: Queue and background worker processing with `@nestjs/bullmq`, sample `@Processor('default')`, and Docker Compose Redis service.
   - **Cache Manager Addon**: In-memory and global caching via `@nestjs/cache-manager`.
+  - **Cloud Storage Addon**: S3-compatible object storage client (`@aws-sdk/client-s3`), presigned upload/download URLs, and local MinIO Docker service with web console.
 - **Deterministic Composers Engine**:
   - Replaced brittle string regex replacements with modular, composable code generators (`app-module`, `main`, `health`, `env`, `e2e`, `app-controller`).
 
