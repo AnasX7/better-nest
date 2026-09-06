@@ -168,6 +168,12 @@ export const databaseRecipe: Recipe = {
       } else {
         await applyMonorepoSqlite(config.targetDir)
       }
+    } else if (config.db === 'mongodb') {
+      if (config.arch === 'standalone') {
+        await applyStandaloneMongo(config.targetDir, config)
+      } else {
+        await applyMonorepoMongo(config.targetDir, config)
+      }
     }
   },
 }
@@ -482,4 +488,695 @@ async function applyMonorepoNoDb(targetDir: string) {
   const serverPostsDir = path.join(serverDir, 'src/posts')
   if (await fs.pathExists(serverDbDir)) await fs.remove(serverDbDir)
   if (await fs.pathExists(serverPostsDir)) await fs.remove(serverPostsDir)
+}
+
+const mongoPostsSchema = `import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose'
+import type { HydratedDocument } from 'mongoose'
+
+export type PostDocument = HydratedDocument<Post>
+
+@Schema({
+  timestamps: true,
+  toJSON: {
+    virtuals: true,
+    transform: (_, ret) => {
+      ret.id = ret._id.toString()
+      delete ret.__v
+    },
+  },
+})
+export class Post {
+  id?: string
+
+  @Prop({ required: true })
+  title!: string
+
+  @Prop()
+  content?: string
+
+  @Prop({ required: true })
+  userId!: string
+
+  createdAt?: Date
+  updatedAt?: Date
+}
+
+export const PostSchema = SchemaFactory.createForClass(Post)
+`
+
+const mongoAuthSchema = `export interface User {
+  id: string
+  name: string
+  email: string
+  emailVerified: boolean
+  image?: string
+  createdAt: Date
+  updatedAt: Date
+}
+`
+
+const mongoPostsModuleCode = (
+  schemaImportPath: string,
+) => `import { Module } from '@nestjs/common'
+import { MongooseModule } from '@nestjs/mongoose'
+import { Post, PostSchema } from '${schemaImportPath}'
+import { PostsController } from './posts.controller'
+import { PostsService } from './posts.service'
+
+@Module({
+  imports: [
+    MongooseModule.forFeature([{ name: Post.name, schema: PostSchema }]),
+  ],
+  controllers: [PostsController],
+  providers: [PostsService],
+  exports: [PostsService],
+})
+export class PostsModule {}
+`
+
+const mongoPostsServiceCode = (
+  schemaImportPath: string,
+  dtoImportPath: string,
+) => `import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common'
+import { InjectModel } from '@nestjs/mongoose'
+import { Model } from 'mongoose'
+import { Post, type PostDocument } from '${schemaImportPath}'
+import type { CreatePostDto } from '${dtoImportPath}/create-post.dto'
+import type { UpdatePostDto } from '${dtoImportPath}/update-post.dto'
+
+@Injectable()
+export class PostsService {
+  private readonly logger = new Logger(PostsService.name)
+
+  constructor(
+    @InjectModel(Post.name) private readonly postModel: Model<PostDocument>,
+  ) {}
+
+  async create(userId: string, data: CreatePostDto) {
+    this.logger.log(\`Creating post for user: \${userId}\`)
+    const created = await this.postModel.create({
+      title: data.title,
+      content: data.content ?? null,
+      userId,
+    })
+    return {
+      id: created._id.toString(),
+      title: created.title,
+      content: created.content,
+      userId: created.userId,
+      createdAt: (created as any).createdAt,
+      updatedAt: (created as any).updatedAt,
+    }
+  }
+
+  async findAll(
+    limit: number = 20,
+    offset: number = 0,
+  ): Promise<{
+    data: any[]
+    meta: { total: number; limit: number; offset: number }
+  }> {
+    const total = await this.postModel.countDocuments().exec()
+    const items = await this.postModel
+      .find()
+      .skip(offset)
+      .limit(limit)
+      .sort({ createdAt: -1 })
+      .lean()
+      .exec()
+
+    const data = items.map((item: any) => ({
+      id: item._id.toString(),
+      title: item.title,
+      content: item.content,
+      userId: item.userId,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    }))
+
+    return {
+      data,
+      meta: {
+        total,
+        limit,
+        offset,
+      },
+    }
+  }
+
+  async findById(id: string) {
+    const item = await this.postModel.findById(id).lean().exec()
+    if (!item) {
+      throw new NotFoundException(\`Post with ID "\${id}" not found\`)
+    }
+    return {
+      id: (item as any)._id.toString(),
+      title: (item as any).title,
+      content: (item as any).content,
+      userId: (item as any).userId,
+      createdAt: (item as any).createdAt,
+      updatedAt: (item as any).updatedAt,
+    }
+  }
+
+  async update(id: string, userId: string, data: UpdatePostDto) {
+    const post = await this.postModel.findById(id).exec()
+    if (!post) {
+      throw new NotFoundException(\`Post with ID "\${id}" not found\`)
+    }
+    if (userId !== 'anonymous_author' && post.userId !== userId) {
+      throw new ForbiddenException('You can only update your own posts')
+    }
+    if (data.title !== undefined) post.title = data.title
+    if (data.content !== undefined) post.content = data.content
+    await post.save()
+
+    return {
+      id: post._id.toString(),
+      title: post.title,
+      content: post.content,
+      userId: post.userId,
+      createdAt: (post as any).createdAt,
+      updatedAt: (post as any).updatedAt,
+    }
+  }
+
+  async delete(id: string, userId: string): Promise<void> {
+    const post = await this.postModel.findById(id).exec()
+    if (!post) {
+      throw new NotFoundException(\`Post with ID "\${id}" not found\`)
+    }
+    if (userId !== 'anonymous_author' && post.userId !== userId) {
+      throw new ForbiddenException('You can only delete your own posts')
+    }
+    await this.postModel.findByIdAndDelete(id).exec()
+  }
+}
+`
+
+const mongoMonorepoPostsServiceCode = `import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common'
+import { InjectModel } from '@nestjs/mongoose'
+import { Model } from 'mongoose'
+import { Post, type PostDocument } from '@repo/db'
+import type { CreatePostDto, UpdatePostDto } from '@repo/contracts'
+
+@Injectable()
+export class PostsService {
+  private readonly logger = new Logger(PostsService.name)
+
+  constructor(
+    @InjectModel(Post.name) private readonly postModel: Model<PostDocument>,
+  ) {}
+
+  async create(userId: string, data: CreatePostDto) {
+    this.logger.log(\`Creating post for user: \${userId}\`)
+    const created = await this.postModel.create({
+      title: data.title,
+      content: data.content ?? null,
+      userId,
+    })
+    return {
+      id: created._id.toString(),
+      title: created.title,
+      content: created.content,
+      userId: created.userId,
+      createdAt: (created as any).createdAt,
+      updatedAt: (created as any).updatedAt,
+    }
+  }
+
+  async findAll(
+    limit: number = 20,
+    offset: number = 0,
+  ): Promise<{
+    data: any[]
+    meta: { total: number; limit: number; offset: number }
+  }> {
+    const total = await this.postModel.countDocuments().exec()
+    const items = await this.postModel
+      .find()
+      .skip(offset)
+      .limit(limit)
+      .sort({ createdAt: -1 })
+      .lean()
+      .exec()
+
+    const data = items.map((item: any) => ({
+      id: item._id.toString(),
+      title: item.title,
+      content: item.content,
+      userId: item.userId,
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+    }))
+
+    return {
+      data,
+      meta: {
+        total,
+        limit,
+        offset,
+      },
+    }
+  }
+
+  async findById(id: string) {
+    const item = await this.postModel.findById(id).lean().exec()
+    if (!item) {
+      throw new NotFoundException(\`Post with ID "\${id}" not found\`)
+    }
+    return {
+      id: (item as any)._id.toString(),
+      title: (item as any).title,
+      content: (item as any).content,
+      userId: (item as any).userId,
+      createdAt: (item as any).createdAt,
+      updatedAt: (item as any).updatedAt,
+    }
+  }
+
+  async update(id: string, userId: string, data: UpdatePostDto) {
+    const post = await this.postModel.findById(id).exec()
+    if (!post) {
+      throw new NotFoundException(\`Post with ID "\${id}" not found\`)
+    }
+    if (userId !== 'anonymous_author' && post.userId !== userId) {
+      throw new ForbiddenException('You can only update your own posts')
+    }
+    if (data.title !== undefined) post.title = data.title
+    if (data.content !== undefined) post.content = data.content
+    await post.save()
+
+    return {
+      id: post._id.toString(),
+      title: post.title,
+      content: post.content,
+      userId: post.userId,
+      createdAt: (post as any).createdAt,
+      updatedAt: (post as any).updatedAt,
+    }
+  }
+
+  async delete(id: string, userId: string): Promise<void> {
+    const post = await this.postModel.findById(id).exec()
+    if (!post) {
+      throw new NotFoundException(\`Post with ID "\${id}" not found\`)
+    }
+    if (userId !== 'anonymous_author' && post.userId !== userId) {
+      throw new ForbiddenException('You can only delete your own posts')
+    }
+    await this.postModel.findByIdAndDelete(id).exec()
+  }
+}
+`
+
+async function applyStandaloneMongo(targetDir: string, config: ProjectConfig) {
+  // 1. Update package.json
+  const pkgPath = path.join(targetDir, 'package.json')
+  if (await fs.pathExists(pkgPath)) {
+    await updatePackageJson(pkgPath, (pkg) => {
+      delete pkg.dependencies['drizzle-orm']
+      delete pkg.dependencies['postgres']
+      delete pkg.dependencies['better-sqlite3']
+      delete pkg.devDependencies['drizzle-kit']
+      delete pkg.devDependencies['@types/pg']
+      delete pkg.devDependencies['@types/better-sqlite3']
+      if (pkg.scripts) {
+        delete pkg.scripts['db:generate']
+        delete pkg.scripts['db:migrate']
+        delete pkg.scripts['db:push']
+        delete pkg.scripts['db:studio']
+      }
+    })
+    await addDependencies(pkgPath, {
+      '@nestjs/mongoose': '^11.0.1',
+      mongoose: '^8.12.0',
+      mongodb: '^6.13.0',
+    })
+  }
+
+  // 2. Remove drizzle.config.ts and migrations
+  const drizzleConfig = path.join(targetDir, 'drizzle.config.ts')
+  if (await fs.pathExists(drizzleConfig)) await fs.remove(drizzleConfig)
+  const migrationsDir = path.join(targetDir, 'src/database/migrations')
+  if (await fs.pathExists(migrationsDir)) await fs.remove(migrationsDir)
+
+  // 3. Update database.service.ts
+  const dbServicePath = path.join(targetDir, 'src/database/database.service.ts')
+  const mongoDbService = `import { Injectable, OnModuleDestroy } from '@nestjs/common'
+import { InjectConnection } from '@nestjs/mongoose'
+import { Connection } from 'mongoose'
+
+@Injectable()
+export class DatabaseService implements OnModuleDestroy {
+  constructor(@InjectConnection() public readonly connection: Connection) {}
+
+  async onModuleDestroy() {
+    await this.connection.close()
+  }
+}
+`
+  await fs.writeFile(dbServicePath, mongoDbService, 'utf8')
+
+  // 4. Update database.module.ts
+  const dbModulePath = path.join(targetDir, 'src/database/database.module.ts')
+  const mongoDbModule = `import { Global, Module } from '@nestjs/common'
+import { MongooseModule } from '@nestjs/mongoose'
+import { AppConfigModule } from '@/config/config.module'
+import { AppConfigService } from '@/config/config.service'
+import { DatabaseService } from './database.service'
+
+@Global()
+@Module({
+  imports: [
+    MongooseModule.forRootAsync({
+      imports: [AppConfigModule],
+      inject: [AppConfigService],
+      useFactory: (config: AppConfigService) => ({
+        uri: config.get('DATABASE_URL'),
+      }),
+    }),
+  ],
+  providers: [DatabaseService],
+  exports: [DatabaseService, MongooseModule],
+})
+export class DatabaseModule {}
+`
+  await fs.writeFile(dbModulePath, mongoDbModule, 'utf8')
+
+  // 5. Update schemas
+  const postsSchemaPath = path.join(
+    targetDir,
+    'src/database/schema/posts.schema.ts',
+  )
+  await fs.writeFile(postsSchemaPath, mongoPostsSchema, 'utf8')
+
+  const authSchemaPath = path.join(
+    targetDir,
+    'src/database/schema/auth.schema.ts',
+  )
+  await fs.writeFile(authSchemaPath, mongoAuthSchema, 'utf8')
+
+  const schemaIndexPath = path.join(targetDir, 'src/database/schema/index.ts')
+  await fs.writeFile(
+    schemaIndexPath,
+    "export * from './posts.schema'\nexport * from './auth.schema'\n",
+    'utf8',
+  )
+
+  // 6. Update posts module & service
+  const postsModulePath = path.join(targetDir, 'src/posts/posts.module.ts')
+  if (await fs.pathExists(postsModulePath)) {
+    await fs.writeFile(
+      postsModulePath,
+      mongoPostsModuleCode('@/database/schema'),
+      'utf8',
+    )
+  }
+
+  const postsServicePath = path.join(targetDir, 'src/posts/posts.service.ts')
+  if (await fs.pathExists(postsServicePath)) {
+    await fs.writeFile(
+      postsServicePath,
+      mongoPostsServiceCode('@/database/schema', './dto'),
+      'utf8',
+    )
+  }
+
+  // 7. Update auth.ts if better-auth
+  if (config.auth === 'better-auth') {
+    const authPath = path.join(targetDir, 'src/auth/auth.ts')
+    if (await fs.pathExists(authPath)) {
+      const mongoAuth = `import { betterAuth } from 'better-auth'
+import { mongodbAdapter } from 'better-auth/adapters/mongodb'
+import { MongoClient } from 'mongodb'
+
+const client = new MongoClient(
+  process.env.DATABASE_URL || 'mongodb://localhost:27017/better_nest',
+)
+const db = client.db()
+
+export const auth = betterAuth({
+  database: mongodbAdapter(db),
+  emailAndPassword: {
+    enabled: true,
+  },
+})
+`
+      await fs.writeFile(authPath, mongoAuth, 'utf8')
+    }
+  }
+
+  // 8. Update seed.ts
+  const seedPath = path.join(targetDir, 'src/database/seed.ts')
+  const mongoSeed = `import mongoose from 'mongoose'
+import { PostSchema } from './schema'
+
+const mongoUri = process.env.DATABASE_URL || 'mongodb://localhost:27017/better_nest'
+
+async function seed() {
+  console.log('🌱 Starting MongoDB database seeding...')
+  try {
+    const conn = await mongoose.connect(mongoUri)
+    const PostModel = conn.model('Post', PostSchema)
+
+    const existing = await PostModel.countDocuments()
+    if (existing === 0) {
+      await PostModel.create({
+        title: 'Welcome to Better-Nest with MongoDB',
+        content: 'This post was automatically generated during database seeding.',
+        userId: 'seed_author',
+      })
+      console.log('✅ Created sample post')
+    }
+
+    console.log('✅ Seeding completed!')
+  } catch (error) {
+    console.error('❌ Seeding failed:', error)
+    process.exit(1)
+  } finally {
+    await mongoose.disconnect()
+  }
+}
+
+await seed()
+`
+  await fs.writeFile(seedPath, mongoSeed, 'utf8')
+}
+
+async function applyMonorepoMongo(targetDir: string, config: ProjectConfig) {
+  const dbPkgDir = path.join(targetDir, 'packages/db')
+  const authPkgDir = path.join(targetDir, 'packages/auth')
+  const serverDir = path.join(targetDir, 'apps/server')
+
+  // 1. Update packages/db/package.json
+  const dbPkgPath = path.join(dbPkgDir, 'package.json')
+  if (await fs.pathExists(dbPkgPath)) {
+    await updatePackageJson(dbPkgPath, (pkg) => {
+      delete pkg.dependencies['drizzle-orm']
+      delete pkg.dependencies['postgres']
+      delete pkg.dependencies['better-sqlite3']
+      delete pkg.devDependencies['drizzle-kit']
+      delete pkg.devDependencies['@types/pg']
+      delete pkg.devDependencies['@types/better-sqlite3']
+      if (pkg.scripts) {
+        delete pkg.scripts['db:generate']
+        delete pkg.scripts['db:migrate']
+        delete pkg.scripts['db:push']
+        delete pkg.scripts['db:studio']
+      }
+    })
+    await addDependencies(dbPkgPath, {
+      '@nestjs/mongoose': '^11.0.1',
+      mongoose: '^8.12.0',
+      mongodb: '^6.13.0',
+    })
+  }
+
+  // 2. Remove packages/db/drizzle.config.ts
+  const drizzleConfig = path.join(dbPkgDir, 'drizzle.config.ts')
+  if (await fs.pathExists(drizzleConfig)) await fs.remove(drizzleConfig)
+
+  // 3. Update packages/db/src/schema/
+  const postsSchemaPath = path.join(dbPkgDir, 'src/schema/posts.schema.ts')
+  await fs.writeFile(postsSchemaPath, mongoPostsSchema, 'utf8')
+
+  const authSchemaPath = path.join(dbPkgDir, 'src/schema/auth.schema.ts')
+  await fs.writeFile(authSchemaPath, mongoAuthSchema, 'utf8')
+
+  const schemaIndexPath = path.join(dbPkgDir, 'src/schema/index.ts')
+  await fs.writeFile(
+    schemaIndexPath,
+    "export * from './posts.schema'\nexport * from './auth.schema'\n",
+    'utf8',
+  )
+
+  const dbIndexPath = path.join(dbPkgDir, 'src/index.ts')
+  await fs.writeFile(dbIndexPath, "export * from './schema'\n", 'utf8')
+
+  // 4. Update packages/db/src/seed.ts
+  const seedPath = path.join(dbPkgDir, 'src/seed.ts')
+  const mongoSeed = `import mongoose from 'mongoose'
+import { PostSchema } from './schema'
+
+const mongoUri = process.env.DATABASE_URL || 'mongodb://localhost:27017/better_nest'
+
+async function seed() {
+  console.log('🌱 Starting MongoDB database seeding...')
+  try {
+    const conn = await mongoose.connect(mongoUri)
+    const PostModel = conn.model('Post', PostSchema)
+
+    const existing = await PostModel.countDocuments()
+    if (existing === 0) {
+      await PostModel.create({
+        title: 'Welcome to Better-Nest with MongoDB',
+        content: 'This post was automatically generated during database seeding.',
+        userId: 'seed_author',
+      })
+      console.log('✅ Created sample post')
+    }
+
+    console.log('✅ Seeding completed!')
+  } catch (error) {
+    console.error('❌ Seeding failed:', error)
+    process.exit(1)
+  } finally {
+    await mongoose.disconnect()
+  }
+}
+
+await seed()
+`
+  await fs.writeFile(seedPath, mongoSeed, 'utf8')
+
+  // 5. Update apps/server package.json
+  const serverPkgPath = path.join(serverDir, 'package.json')
+  if (await fs.pathExists(serverPkgPath)) {
+    await removeDependencies(serverPkgPath, [
+      'postgres',
+      '@types/pg',
+      'better-sqlite3',
+      '@types/better-sqlite3',
+    ])
+    await addDependencies(serverPkgPath, {
+      '@nestjs/mongoose': '^11.0.1',
+      mongoose: '^8.12.0',
+      mongodb: '^6.13.0',
+    })
+  }
+
+  // 6. Update apps/server/src/database/database.service.ts
+  const serverDbServicePath = path.join(
+    serverDir,
+    'src/database/database.service.ts',
+  )
+  const serverDbService = `import { Injectable, OnModuleDestroy } from '@nestjs/common'
+import { InjectConnection } from '@nestjs/mongoose'
+import { Connection } from 'mongoose'
+
+@Injectable()
+export class DatabaseService implements OnModuleDestroy {
+  constructor(@InjectConnection() public readonly connection: Connection) {}
+
+  async onModuleDestroy() {
+    await this.connection.close()
+  }
+}
+`
+  await fs.writeFile(serverDbServicePath, serverDbService, 'utf8')
+
+  // 7. Update apps/server/src/database/database.module.ts
+  const serverDbModulePath = path.join(
+    serverDir,
+    'src/database/database.module.ts',
+  )
+  const serverDbModule = `import { Global, Module } from '@nestjs/common'
+import { MongooseModule } from '@nestjs/mongoose'
+import { ConfigModule } from '@/config/config.module'
+import { ConfigService } from '@/config/config.service'
+import { DatabaseService } from './database.service'
+
+@Global()
+@Module({
+  imports: [
+    MongooseModule.forRootAsync({
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => ({
+        uri: config.get('DATABASE_URL'),
+      }),
+    }),
+  ],
+  providers: [DatabaseService],
+  exports: [DatabaseService, MongooseModule],
+})
+export class DatabaseModule {}
+`
+  await fs.writeFile(serverDbModulePath, serverDbModule, 'utf8')
+
+  // 8. Update apps/server/src/posts/posts.module.ts & service.ts
+  const serverPostsModulePath = path.join(
+    serverDir,
+    'src/posts/posts.module.ts',
+  )
+  if (await fs.pathExists(serverPostsModulePath)) {
+    await fs.writeFile(
+      serverPostsModulePath,
+      mongoPostsModuleCode('@repo/db'),
+      'utf8',
+    )
+  }
+
+  const serverPostsServicePath = path.join(
+    serverDir,
+    'src/posts/posts.service.ts',
+  )
+  if (await fs.pathExists(serverPostsServicePath)) {
+    await fs.writeFile(
+      serverPostsServicePath,
+      mongoMonorepoPostsServiceCode,
+      'utf8',
+    )
+  }
+
+  // 9. Update packages/auth
+  if (config.auth === 'better-auth') {
+    const authPkgPath = path.join(authPkgDir, 'package.json')
+    if (await fs.pathExists(authPkgPath)) {
+      await removeDependencies(authPkgPath, ['@repo/db', 'drizzle-orm'])
+      await addDependencies(authPkgPath, { mongodb: '^6.13.0' })
+    }
+
+    const authIndexPath = path.join(authPkgDir, 'src/index.ts')
+    if (await fs.pathExists(authIndexPath)) {
+      const mongoAuth = `import { betterAuth } from 'better-auth'
+import { mongodbAdapter } from 'better-auth/adapters/mongodb'
+import { MongoClient } from 'mongodb'
+
+const client = new MongoClient(
+  process.env.DATABASE_URL || 'mongodb://localhost:27017/better_nest',
+)
+const db = client.db()
+
+export const auth = betterAuth({
+  database: mongodbAdapter(db),
+  emailAndPassword: {
+    enabled: true,
+  },
+})
+`
+      await fs.writeFile(authIndexPath, mongoAuth, 'utf8')
+    }
+  }
 }

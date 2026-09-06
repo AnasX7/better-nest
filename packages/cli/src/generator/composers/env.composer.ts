@@ -16,9 +16,11 @@ export function composeStandaloneEnvContent(config: ProjectConfig): string {
   if (hasDb) {
     const defaultUrl = isSqlite
       ? "'./sqlite.db'"
-      : "'postgresql://postgres:postgres@localhost:5432/nest_db'"
+      : config.db === 'mongodb'
+        ? "'mongodb://localhost:27017/better_nest'"
+        : "'postgresql://postgres:postgres@localhost:5432/nest_db'"
     fields.push(`    DATABASE_URL: z.string().min(1).default(${defaultUrl}),`)
-    if (!isSqlite) {
+    if (!isSqlite && config.db !== 'mongodb') {
       fields.push(
         '    DATABASE_MAX_CONNECTIONS: z.coerce.number().default(10),',
       )
@@ -67,9 +69,11 @@ export function composeMonorepoEnvServerContent(config: ProjectConfig): string {
   if (hasDb) {
     const defaultUrl = isSqlite
       ? "'./sqlite.db'"
-      : "'postgresql://postgres:postgres@localhost:5432/nest_db'"
+      : config.db === 'mongodb'
+        ? "'mongodb://localhost:27017/better_nest'"
+        : "'postgresql://postgres:postgres@localhost:5432/nest_db'"
     fields.push(`    DATABASE_URL: z.string().min(1).default(${defaultUrl}),`)
-    if (!isSqlite) {
+    if (!isSqlite && config.db !== 'mongodb') {
       fields.push(
         '    DATABASE_MAX_CONNECTIONS: z.coerce.number().default(10),',
       )
@@ -140,6 +144,9 @@ export async function writeEnvFiles(
     toRemove.push('DATABASE_URL', 'DATABASE_MAX_CONNECTIONS')
   } else if (isSqlite) {
     toSet['DATABASE_URL'] = './sqlite.db'
+    toRemove.push('DATABASE_MAX_CONNECTIONS')
+  } else if (config.db === 'mongodb') {
+    toSet['DATABASE_URL'] = 'mongodb://localhost:27017/better_nest'
     toRemove.push('DATABASE_MAX_CONNECTIONS')
   }
 

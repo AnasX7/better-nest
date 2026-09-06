@@ -104,8 +104,38 @@ async function adaptStandaloneDocker(ctx: AddonContext) {
   if (await fs.pathExists(composePath)) {
     let content = await fs.readFile(composePath, 'utf8')
 
-    // If database is not postgres, remove postgres service and volumes
-    if (ctx.db !== 'postgres') {
+    // Handle database
+    if (ctx.db === 'mongodb') {
+      content = content.replace(
+        /postgres:\s+condition: service_healthy/,
+        'mongodb:\n        condition: service_healthy',
+      )
+      const mongoService = `  mongodb:
+    image: mongo:7-jammy
+    restart: unless-stopped
+    ports:
+      - '27017:27017'
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password
+    volumes:
+      - mongodata:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--eval', "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+`
+      content = content.replace(
+        /postgres:[\s\S]*?healthcheck:[\s\S]*?retries: 5\n?/,
+        mongoService,
+      )
+      content = content.replace(/pgdata:/g, 'mongodata:')
+      content = content.replace(
+        /DATABASE_URL: postgresql:[^\n]+/,
+        'DATABASE_URL: mongodb://admin:password@mongodb:27017/better_nest?authSource=admin',
+      )
+    } else if (ctx.db !== 'postgres') {
       content = content.replace(
         /\s+depends_on:\s+postgres:\s+condition: service_healthy\n?/,
         '\n',
@@ -207,7 +237,37 @@ CMD ["node", "apps/web/dist/server/index.mjs"]
     let content = await fs.readFile(composePath, 'utf8')
 
     // Handle database
-    if (ctx.db !== 'postgres') {
+    if (ctx.db === 'mongodb') {
+      content = content.replace(
+        /postgres:\s+condition: service_healthy/,
+        'mongodb:\n        condition: service_healthy',
+      )
+      const mongoService = `  mongodb:
+    image: mongo:7-jammy
+    restart: unless-stopped
+    ports:
+      - '27017:27017'
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password
+    volumes:
+      - mongodata:/data/db
+    healthcheck:
+      test: ['CMD', 'mongosh', '--eval', "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+`
+      content = content.replace(
+        /postgres:[\s\S]*?healthcheck:[\s\S]*?retries: 5\n?/,
+        mongoService,
+      )
+      content = content.replace(/pgdata:/g, 'mongodata:')
+      content = content.replace(
+        /DATABASE_URL: postgresql:[^\n]+/,
+        'DATABASE_URL: mongodb://admin:password@mongodb:27017/better_nest?authSource=admin',
+      )
+    } else if (ctx.db !== 'postgres') {
       content = content.replace(
         /\s+depends_on:\s+postgres:\s+condition: service_healthy\n?/,
         '\n',

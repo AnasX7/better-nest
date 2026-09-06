@@ -350,6 +350,10 @@ async function cleanPostsService(
   isMonorepo: boolean,
 ) {
   if (await fs.pathExists(postsServicePath)) {
+    const existing = await fs.readFile(postsServicePath, 'utf8')
+    if (existing.includes('@nestjs/mongoose')) {
+      return
+    }
     const dtoImport = isMonorepo
       ? `import type { CreatePostDto, UpdatePostDto } from '@repo/contracts'`
       : `import type { CreatePostDto } from './dto/create-post.dto'

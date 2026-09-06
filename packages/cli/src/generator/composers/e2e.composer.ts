@@ -26,9 +26,13 @@ export function composeAppE2eSpecContent(config: ProjectConfig): string {
   }
 
   if (hasDb) {
-    imports.push(
-      "import { DatabaseService } from '@/database/database.service'",
-    )
+    if (config.db === 'mongodb') {
+      imports.push("import { MongooseHealthIndicator } from '@nestjs/terminus'")
+    } else {
+      imports.push(
+        "import { DatabaseService } from '@/database/database.service'",
+      )
+    }
   }
 
   imports.push("import { AppModule } from '@/app.module'")
@@ -36,7 +40,12 @@ export function composeAppE2eSpecContent(config: ProjectConfig): string {
   const appType = isFastify ? 'NestFastifyApplication' : 'INestApplication'
 
   const dbMock = hasDb
-    ? `\n      .overrideProvider(DatabaseService)
+    ? config.db === 'mongodb'
+      ? `\n      .overrideProvider(MongooseHealthIndicator)
+      .useValue({
+        pingCheck: vi.fn().mockResolvedValue({ database: { status: 'up' } }),
+      })`
+      : `\n      .overrideProvider(DatabaseService)
       .useValue({
         db: {
           execute: vi.fn().mockResolvedValue([{ 1: 1 }]),

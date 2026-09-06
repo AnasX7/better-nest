@@ -59,8 +59,8 @@ async function main() {
     )
     .option('--api <api>', 'API / Type-Safety transport (orpc, none)')
     .option('--http <httpAdapter>', 'HTTP platform adapter (fastify, express)')
-    .option('--db <database>', 'Database (postgres, sqlite, none)')
-    .option('--orm <orm>', 'ORM (drizzle, none)')
+    .option('--db <database>', 'Database (postgres, sqlite, mongodb, none)')
+    .option('--orm <orm>', 'ORM (drizzle, mongoose, none)')
     .option('--auth <authProvider>', 'Authentication (better-auth, none)')
     .option('--docs <apiDocs>', 'API documentation (scalar, swagger, none)')
     .option('--pm <packageManager>', 'Package manager (bun, pnpm, npm)')
@@ -304,7 +304,7 @@ async function main() {
 
   // 7. Resolve Database & ORM
   let db: Database = cliOpts.db as Database
-  if (!db || !['postgres', 'sqlite', 'none'].includes(db)) {
+  if (!db || !['postgres', 'sqlite', 'mongodb', 'none'].includes(db)) {
     if (cliOpts.yes) {
       db = 'postgres'
     } else {
@@ -321,6 +321,11 @@ async function main() {
             label: 'SQLite',
             hint: 'Local file-based, zero configuration',
           },
+          {
+            value: 'mongodb',
+            label: 'MongoDB',
+            hint: 'Document database with Mongoose (@nestjs/mongoose)',
+          },
           { value: 'none', label: 'None', hint: 'Stateless / In-memory store' },
         ],
       })
@@ -332,7 +337,8 @@ async function main() {
     }
   }
 
-  const orm: Orm = db === 'none' ? 'none' : 'drizzle'
+  const orm: Orm =
+    db === 'mongodb' ? 'mongoose' : db === 'none' ? 'none' : 'drizzle'
 
   // 8. Resolve Authentication
   let auth: AuthProvider = cliOpts.auth as AuthProvider

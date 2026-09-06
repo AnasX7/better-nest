@@ -4,16 +4,22 @@ import type { ProjectConfig } from '../types'
 
 export function composeHealthControllerContent(config: ProjectConfig): string {
   const hasDb = config.db !== 'none'
+  const isMongo = config.db === 'mongodb'
   const hasAuth = config.auth !== 'none'
   const isSqlite = config.db === 'sqlite'
 
+  const terminusImports = ['HealthCheck', 'HealthCheckService']
+  if (isMongo) {
+    terminusImports.push('MongooseHealthIndicator')
+  }
+
   const imports: string[] = [
     "import { Controller, Get } from '@nestjs/common'",
-    "import { HealthCheck, HealthCheckService } from '@nestjs/terminus'",
+    `import { ${terminusImports.join(', ')} } from '@nestjs/terminus'`,
     "import { SkipThrottle } from '@nestjs/throttler'",
   ]
 
-  if (hasDb) {
+  if (hasDb && !isMongo) {
     imports.push("import { sql } from 'drizzle-orm'")
   }
 
@@ -27,18 +33,23 @@ export function composeHealthControllerContent(config: ProjectConfig): string {
     "import { BypassTransform } from '@/common/decorators/bypass-transform.decorator'",
   )
 
-  if (hasDb) {
+  if (hasDb && !isMongo) {
     imports.push(
       "import { DatabaseService } from '@/database/database.service'",
     )
   }
 
-  const constructorParams = hasDb
+  const constructorParams = isMongo
     ? `  constructor(
+    private readonly health: HealthCheckService,
+    private readonly mongoose: MongooseHealthIndicator,
+  ) {}`
+    : hasDb
+      ? `  constructor(
     private readonly health: HealthCheckService,
     private readonly database: DatabaseService,
   ) {}`
-    : `  constructor(private readonly health: HealthCheckService) {}`
+      : `  constructor(private readonly health: HealthCheckService) {}`
 
   const allowAnonDecorator = hasAuth ? '  @AllowAnonymous()\n' : ''
 
@@ -46,8 +57,12 @@ export function composeHealthControllerContent(config: ProjectConfig): string {
     ? 'await this.database.db.run(sql`SELECT 1`)'
     : 'await this.database.db.execute(sql`SELECT 1`)'
 
-  const healthCheckLogic = hasDb
+  const healthCheckLogic = isMongo
     ? `    return this.health.check([
+      () => this.mongoose.pingCheck('database'),
+    ])`
+    : hasDb
+      ? `    return this.health.check([
       async () => {
         try {
           ${dbPingCall}
@@ -64,7 +79,7 @@ export function composeHealthControllerContent(config: ProjectConfig): string {
         }
       },
     ])`
-    : '    return this.health.check([])'
+      : '    return this.health.check([])'
 
   return `${imports.join('\n')}
 
