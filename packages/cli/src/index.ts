@@ -75,6 +75,10 @@ async function main() {
     .option('--no-husky', 'Skip Husky setup')
     .option('--mcp', 'Setup AI Agent / MCP configuration')
     .option('--no-mcp', 'Skip MCP configuration')
+    .option('--bullmq', 'Include BullMQ & Redis queue setup')
+    .option('--no-bullmq', 'Skip BullMQ setup')
+    .option('--cache', 'Include @nestjs/cache-manager setup')
+    .option('--no-cache', 'Skip Cache Manager setup')
     .option('--git', 'Initialize a git repository')
     .option('--no-git', 'Skip git repository initialization')
     .option('--install', 'Install dependencies')
@@ -449,6 +453,8 @@ async function main() {
     cliOpts.docker !== undefined ||
     cliOpts.husky !== undefined ||
     cliOpts.mcp !== undefined ||
+    cliOpts.bullmq !== undefined ||
+    cliOpts.cache !== undefined ||
     cliOpts.addons !== undefined
 
   let selectedAddons: string[] = []
@@ -494,6 +500,14 @@ async function main() {
     selectedAddons = selectedAddons.filter((a) => a !== 'mcp')
   if (cliOpts.mcp === true && !selectedAddons.includes('mcp'))
     selectedAddons.push('mcp')
+  if (cliOpts.bullmq === false)
+    selectedAddons = selectedAddons.filter((a) => a !== 'bullmq')
+  if (cliOpts.bullmq === true && !selectedAddons.includes('bullmq'))
+    selectedAddons.push('bullmq')
+  if (cliOpts.cache === false)
+    selectedAddons = selectedAddons.filter((a) => a !== 'cache')
+  if (cliOpts.cache === true && !selectedAddons.includes('cache'))
+    selectedAddons.push('cache')
 
   // 13. Resolve Install
   let shouldInstall: boolean =

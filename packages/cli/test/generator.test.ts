@@ -783,4 +783,121 @@ describe('create-better-nest Generator Engine', () => {
     expect(composeContent).toContain('mongodb:')
     expect(composeContent).toContain('image: mongo:7-jammy')
   })
+  it('scaffolds Standalone with BullMQ & Redis & Cache addons', async () => {
+    const addonConfig: ProjectConfig = {
+      projectName: 'test-standalone-addons',
+      targetDir: tempDir,
+      arch: 'standalone',
+      frontend: 'none',
+      http: 'fastify',
+      db: 'postgres',
+      orm: 'drizzle',
+      auth: 'better-auth',
+      docs: 'scalar',
+      pm: 'bun',
+      git: false,
+      install: false,
+      addons: ['docker', 'bullmq', 'cache'],
+    }
+
+    await executeGenerator(addonConfig)
+
+    // Verify dependencies
+    const pkg = await fs.readJson(path.join(tempDir, 'package.json'))
+    expect(pkg.dependencies).toHaveProperty('@nestjs/bullmq')
+    expect(pkg.dependencies).toHaveProperty('bullmq')
+    expect(pkg.dependencies).toHaveProperty('ioredis')
+    expect(pkg.dependencies).toHaveProperty('@nestjs/cache-manager')
+    expect(pkg.dependencies).toHaveProperty('cache-manager')
+
+    // Verify processor and module files
+    expect(
+      await fs.pathExists(path.join(tempDir, 'src/jobs/sample.processor.ts')),
+    ).toBe(true)
+    const processor = await fs.readFile(
+      path.join(tempDir, 'src/jobs/sample.processor.ts'),
+      'utf8',
+    )
+    expect(processor).toContain("@Processor('default')")
+
+    const jobsModule = await fs.readFile(
+      path.join(tempDir, 'src/jobs/jobs.module.ts'),
+      'utf8',
+    )
+    expect(jobsModule).toContain('BullModule.forRootAsync')
+
+    // Verify app.module.ts registers both
+    const appModule = await fs.readFile(
+      path.join(tempDir, 'src/app.module.ts'),
+      'utf8',
+    )
+    expect(appModule).toContain('JobsModule')
+    expect(appModule).toContain('CacheModule.register')
+
+    // Verify .env has REDIS_HOST
+    const env = await fs.readFile(path.join(tempDir, '.env'), 'utf8')
+    expect(env).toContain('REDIS_HOST=localhost')
+    expect(env).toContain('REDIS_PORT=6379')
+
+    // Verify docker-compose.yml has redis service
+    const dockerCompose = await fs.readFile(
+      path.join(tempDir, 'docker-compose.yml'),
+      'utf8',
+    )
+    expect(dockerCompose).toContain('redis:')
+    expect(dockerCompose).toContain('image: redis:7-alpine')
+    expect(dockerCompose).toContain('redisdata:')
+  })
+
+  it('scaffolds Monorepo with BullMQ & Cache addons in apps/server', async () => {
+    const monorepoAddonConfig: ProjectConfig = {
+      projectName: 'test-monorepo-addons',
+      targetDir: tempDir,
+      arch: 'monorepo',
+      frontend: 'next',
+      api: 'orpc',
+      http: 'fastify',
+      db: 'postgres',
+      orm: 'drizzle',
+      auth: 'better-auth',
+      docs: 'scalar',
+      pm: 'bun',
+      git: false,
+      install: false,
+      addons: ['docker', 'bullmq', 'cache'],
+    }
+
+    await executeGenerator(monorepoAddonConfig)
+
+    // Verify apps/server package.json dependencies
+    const serverPkg = await fs.readJson(
+      path.join(tempDir, 'apps/server/package.json'),
+    )
+    expect(serverPkg.dependencies).toHaveProperty('@nestjs/bullmq')
+    expect(serverPkg.dependencies).toHaveProperty('bullmq')
+    expect(serverPkg.dependencies).toHaveProperty('ioredis')
+    expect(serverPkg.dependencies).toHaveProperty('@nestjs/cache-manager')
+    expect(serverPkg.dependencies).toHaveProperty('cache-manager')
+
+    // Verify apps/server jobs module
+    expect(
+      await fs.pathExists(
+        path.join(tempDir, 'apps/server/src/jobs/sample.processor.ts'),
+      ),
+    ).toBe(true)
+    const serverAppModule = await fs.readFile(
+      path.join(tempDir, 'apps/server/src/app.module.ts'),
+      'utf8',
+    )
+    expect(serverAppModule).toContain('JobsModule')
+    expect(serverAppModule).toContain('CacheModule.register')
+
+    // Verify docker-compose has redis
+    const dockerCompose = await fs.readFile(
+      path.join(tempDir, 'docker-compose.yml'),
+      'utf8',
+    )
+    expect(dockerCompose).toContain('redis:')
+    expect(dockerCompose).toContain('image: redis:7-alpine')
+  })
 })

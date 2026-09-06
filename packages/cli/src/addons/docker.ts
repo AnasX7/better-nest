@@ -162,6 +162,11 @@ async function adaptStandaloneDocker(ctx: AddonContext) {
       content = content.replace(/\s+BETTER_AUTH_URL:[^\n]+\n/, '\n')
     }
 
+    // Handle BullMQ & Redis
+    if (ctx.selectedAddons.includes('bullmq')) {
+      content = applyRedisToCompose(content)
+    }
+
     await fs.writeFile(composePath, content, 'utf8')
   }
 }
@@ -298,6 +303,44 @@ CMD ["node", "apps/web/dist/server/index.mjs"]
       content = content.replace(/\s+BETTER_AUTH_SECRET:[^\n]+\n/, '\n')
     }
 
+    // Handle BullMQ & Redis
+    if (ctx.selectedAddons.includes('bullmq')) {
+      content = applyRedisToCompose(content)
+    }
+
     await fs.writeFile(composePath, content, 'utf8')
   }
+}
+
+function applyRedisToCompose(content: string): string {
+  const redisService = `  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - '6379:6379'
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 5
+`
+  content = content.replace(/(services:\n)/, `${redisService}\n`)
+  content = content.replace(
+    /(environment:\n)/,
+    `      REDIS_HOST: redis\n      REDIS_PORT: 6379\n`,
+  )
+  if (content.includes('depends_on:')) {
+    content = content.replace(
+      /(depends_on:\n)/,
+      `      redis:\n        condition: service_healthy\n`,
+    )
+  }
+  if (content.includes('volumes:\n')) {
+    content = content.replace(/(volumes:\n)/, `  redisdata:\n`)
+  } else {
+    content += '\nvolumes:\n  redisdata:\n'
+  }
+  return content
 }
