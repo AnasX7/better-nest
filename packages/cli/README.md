@@ -1,21 +1,36 @@
 # create-better-nest
 
-The ultimate CLI tool for scaffolding modern, production-ready NestJS applications. Whether you need a standalone backend or a fullstack monorepo with end-to-end type safety, `create-better-nest` has you covered.
+The ultimate CLI tool for scaffolding modern, production-ready NestJS applications. Whether you need a standalone backend API or a fullstack Turborepo monorepo with end-to-end type safety, `create-better-nest` has you covered.
 
-## ✨ Features
+[![npm version](https://badge.fury.io/js/create-better-nest.svg)](https://www.npmjs.com/package/create-better-nest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-- 🏗️ **Production-Ready Templates:**
-  - **API Backend:** High-performance NestJS v12 + Fastify + Drizzle ORM (PostgreSQL) + Better Auth + Scalar OpenAPI docs + Pino logging.
-  - **Fullstack Monorepo:** Turborepo monorepo with NestJS server + Next.js 16 App Router + shadcn/ui + Tailwind CSS v4 + Better Auth.
-- ⚡ **Lightning Fast Tooling:** Built with **Oxlint** & **Oxfmt** (Rust-based linter and formatter) and **Vitest**.
-- 🧰 **Multi-Package Manager Support:** Native support for **Bun**, **pnpm**, and **npm**.
-- 🧩 **Modular Addons Engine:**
-  - **Husky & lint-staged:** Pre-commit Git hooks for automated linting & formatting.
-  - **Docker:** Multi-stage production Dockerfiles & Docker Compose (Postgres).
-  - **AI Agent / MCP:** Model Context Protocol configuration for Claude Code, Antigravity, and Cursor.
-- 🚀 **Bundled with tsdown:** Built on Rolldown & Oxc for ultra-fast startup and execution.
+---
+
+## ✨ Features & Architecture
+
+| Capability              | Options Supported                                                                                     |
+| :---------------------- | :---------------------------------------------------------------------------------------------------- |
+| **Architecture**        | **Standalone API** (single package) or **Turborepo Monorepo** (`apps/` & `packages/`)                 |
+| **HTTP Platform**       | **Fastify** (blazing fast default) or **Express**                                                     |
+| **Type-Safety & RPC**   | **oRPC** (contract-first router with `@orpc/contract` & inferred client) or **REST**                  |
+| **Database & ODM**      | **PostgreSQL** / **SQLite** (via Drizzle ORM) or **MongoDB** (via `@nestjs/mongoose` + `mongoose`)    |
+| **Validation**          | **Zod** (Standard Schema pipe) or **class-validator** (classic NestJS `ValidationPipe`)               |
+| **Authentication**      | **Better Auth** (with native Drizzle or MongoDB adapters) or **None**                                 |
+| **API Documentation**   | **Scalar** (modern interactive API reference) or **Swagger UI**                                       |
+| **Frontend (Monorepo)** | **Next.js 16 App Router** (with Tailwind CSS v4 & shadcn/ui), **TanStack Start**, or **Pure Backend** |
+| **Background Jobs**     | **BullMQ Addon** (Redis-backed queues & workers via `@nestjs/bullmq`)                                 |
+| **Caching**             | **Cache Manager Addon** (`@nestjs/cache-manager` in-memory/global caching)                            |
+| **Containerization**    | **Docker Addon** (multi-stage Dockerfile + Docker Compose with Postgres/Mongo/Redis)                  |
+| **Tooling & Quality**   | **Oxlint** + **Oxfmt** (Rust-based linter/formatter) & **Vitest** for fast unit/e2e testing           |
+
+---
 
 ## 🚀 Quick Start
+
+### Interactive Mode
+
+Simply run the command with your package manager of choice:
 
 ```bash
 # Using Bun (recommended)
@@ -28,41 +43,140 @@ pnpm create better-nest@latest
 npx create-better-nest@latest
 ```
 
-You can also pass flags directly for headless / CI scaffolding:
+Follow the interactive prompts to customize your stack.
+
+---
+
+### Non-Interactive (Headless / CI) Mode
+
+Pass flags directly for scripted or CI environments:
 
 ```bash
+# Fullstack Turborepo with Next.js 16, oRPC, and MongoDB
 bun create better-nest@latest my-app \
-  --template api \
+  --arch monorepo \
+  --frontend next \
+  --api orpc \
+  --db mongodb \
+  --auth better-auth \
+  --docs scalar \
+  --bullmq \
+  --docker \
   --pm bun \
   --git \
-  --docker \
-  --husky \
-  --mcp \
   --install
 ```
 
+```bash
+# Standalone Backend with Fastify, Drizzle (PostgreSQL), and Class-Validator
+bun create better-nest@latest my-api \
+  --arch standalone \
+  --http fastify \
+  --validation class-validator \
+  --db postgres \
+  --auth better-auth \
+  --docs scalar \
+  --cache \
+  --docker \
+  --pm bun \
+  --install
+```
+
+---
+
+## 📖 CLI Flag Reference
+
+| Flag                       | Values                                  | Description                                               | Default               |
+| :------------------------- | :-------------------------------------- | :-------------------------------------------------------- | :-------------------- |
+| `[projectName]`            | `string`                                | Directory name for the new project                        | `my-nest-app`         |
+| `--arch`                   | `standalone`, `monorepo`                | Architecture type                                         | Interactive prompt    |
+| `--frontend`               | `next`, `tanstack-start`, `none`        | Frontend application (monorepo only)                      | `next`                |
+| `--api`                    | `orpc`, `none`                          | End-to-end type safety transport                          | `orpc`                |
+| `--validation`             | `zod`, `class-validator`                | DTO and schema validation library                         | `zod`                 |
+| `--http`                   | `fastify`, `express`                    | NestJS HTTP platform adapter                              | `fastify`             |
+| `--db`                     | `postgres`, `sqlite`, `mongodb`, `none` | Database backend                                          | `postgres`            |
+| `--orm`                    | `drizzle`, `mongoose`, `none`           | ORM / ODM library                                         | Inferred from `--db`  |
+| `--auth`                   | `better-auth`, `none`                   | Authentication solution                                   | `better-auth`         |
+| `--docs`                   | `scalar`, `swagger`, `none`             | Interactive API documentation                             | `scalar`              |
+| `--pm`                     | `bun`, `pnpm`, `npm`                    | Package manager                                           | Detected from runtime |
+| `-a, --addons`             | `string[]`                              | Addons list (`husky`, `docker`, `mcp`, `bullmq`, `cache`) | Default enabled       |
+| `--docker / --no-docker`   | `boolean`                               | Include multi-stage Dockerfile and Docker Compose         | `true`                |
+| `--husky / --no-husky`     | `boolean`                               | Setup Git hooks with Husky and lint-staged                | `true` (if git)       |
+| `--mcp / --no-mcp`         | `boolean`                               | AI Agent Model Context Protocol config (`.mcp.json`)      | `true`                |
+| `--bullmq / --no-bullmq`   | `boolean`                               | BullMQ & Redis queue setup with sample worker             | `false`               |
+| `--cache / --no-cache`     | `boolean`                               | Cache Manager setup with `@nestjs/cache-manager`          | `false`               |
+| `--git / --no-git`         | `boolean`                               | Initialize a git repository                               | `true`                |
+| `--install / --no-install` | `boolean`                               | Automatically install dependencies                        | `true`                |
+| `-y, --yes`                | `boolean`                               | Skip all prompts and accept defaults                      | `false`               |
+
+---
+
+## 🧩 Addons Deep Dive
+
+### 1. BullMQ (`--bullmq`)
+
+- Installs `@nestjs/bullmq`, `bullmq`, and `ioredis`.
+- Generates a sample queue processor (`sample.processor.ts`) and queue module (`jobs.module.ts`).
+- Configures dynamic environment variables (`REDIS_HOST`, `REDIS_PORT`).
+- When combined with `--docker`, adds a production-ready `redis:7-alpine` container with automated health checks to `docker-compose.yml`.
+
+### 2. Cache Manager (`--cache`)
+
+- Installs `@nestjs/cache-manager` and `cache-manager`.
+- Registers a global `CacheModule` with configurable TTL for endpoint caching and controller interceptors.
+
+### 3. Docker & Compose (`--docker`)
+
+- Generates multi-stage Dockerfiles optimized for production.
+- Docker Compose tailored to your stack:
+  - **PostgreSQL**: `postgres:17-alpine` with healthcheck & `pgdata` volume.
+  - **MongoDB**: `mongo:7-jammy` with `mongosh` healthcheck & `mongodata` volume.
+  - **Redis**: `redis:7-alpine` with healthcheck & `redisdata` volume (when BullMQ is selected).
+
+### 4. AI Agent / MCP (`--mcp`)
+
+- Configures `.mcp.json` following the Model Context Protocol standard.
+- Compatible with Claude Code, Antigravity, Cursor, and Windsurf out of the box.
+
+---
+
 ## 🤝 Contributing
 
-We welcome contributions! This repository is a monorepo containing the CLI tool and the templates.
+We welcome contributions!
 
-1. Clone the repo
-2. Run `bun install`
+1. Clone the repository:
+   ```bash
+   git clone https://github.com/AnasX7/better-nest.git
+   cd better-nest
+   ```
+2. Install dependencies:
+   ```bash
+   bun install
+   ```
 3. Build the CLI:
    ```bash
    bun run build
    ```
-4. Test the CLI locally:
+4. Run tests:
    ```bash
-   bun run cli
+   bun test
    ```
+5. Test the CLI locally:
+   ```bash
+   bun run --filter create-better-nest cli
+   ```
+
+---
 
 ## ❤️ Acknowledgements & Inspiration
 
-`create-better-nest` is inspired by the developer experience of modern fullstack scaffolding tools:
+`create-better-nest` is inspired by:
 
 - [**create-better-t-stack**](https://github.com/AmanVarshney01/create-better-t-stack) by [Aman Varshney](https://github.com/AmanVarshney01): For pioneering the modern modular stack builder pattern and addons architecture.
 - [**create-t3-app**](https://create.t3.gg/): For popularizing end-to-end type safety and minimalist stack composition.
 
+---
+
 ## 📄 License
 
-MIT
+MIT © Anas
