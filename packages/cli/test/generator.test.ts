@@ -378,4 +378,123 @@ describe('create-better-nest Generator Engine', () => {
     expect(await fs.pathExists(path.join(tempDir, '.mcp.json'))).toBe(false)
     expect(await fs.pathExists(path.join(tempDir, '.husky'))).toBe(false)
   })
+
+  it('scaffolds Monorepo with api: "none" (feature-based frontend architecture and removes @repo/api)', async () => {
+    const noneApiConfig: ProjectConfig = {
+      projectName: 'test-monorepo-none-api',
+      targetDir: tempDir,
+      arch: 'monorepo',
+      frontend: 'next',
+      api: 'none',
+      http: 'fastify',
+      db: 'postgres',
+      orm: 'drizzle',
+      auth: 'better-auth',
+      docs: 'scalar',
+      pm: 'bun',
+      git: false,
+      install: false,
+      addons: [],
+    }
+
+    await executeGenerator(noneApiConfig)
+
+    // Verify packages/api was removed
+    expect(await fs.pathExists(path.join(tempDir, 'packages/api'))).toBe(false)
+
+    // Verify apps/web doesn't depend on @repo/api
+    const webPkg = await fs.readJson(
+      path.join(tempDir, 'apps/web/package.json'),
+    )
+    expect(webPkg.dependencies).not.toHaveProperty('@repo/api')
+
+    // Verify feature-based architecture was scaffolded
+    expect(
+      await fs.pathExists(path.join(tempDir, 'apps/web/src/features/posts')),
+    ).toBe(true)
+    expect(
+      await fs.pathExists(path.join(tempDir, 'apps/web/src/lib/api-client.ts')),
+    ).toBe(true)
+  })
+
+  it('scaffolds Monorepo with api: "orpc" (configures contracts router and oRPC packages)', async () => {
+    const orpcConfig: ProjectConfig = {
+      projectName: 'test-monorepo-orpc',
+      targetDir: tempDir,
+      arch: 'monorepo',
+      frontend: 'next',
+      api: 'orpc',
+      http: 'fastify',
+      db: 'postgres',
+      orm: 'drizzle',
+      auth: 'better-auth',
+      docs: 'scalar',
+      pm: 'bun',
+      git: false,
+      install: false,
+      addons: [],
+    }
+
+    await executeGenerator(orpcConfig)
+
+    // Verify packages/contracts has @orpc/contract and postContract
+    const contractsPkg = await fs.readJson(
+      path.join(tempDir, 'packages/contracts/package.json'),
+    )
+    expect(contractsPkg.dependencies).toHaveProperty('@orpc/contract')
+    expect(contractsPkg.dependencies).toHaveProperty('@orpc/openapi')
+
+    const contractsPosts = await fs.readFile(
+      path.join(tempDir, 'packages/contracts/src/posts.ts'),
+      'utf8',
+    )
+    expect(contractsPosts).toContain('postContract')
+
+    const contractsIndex = await fs.readFile(
+      path.join(tempDir, 'packages/contracts/src/index.ts'),
+      'utf8',
+    )
+    expect(contractsIndex).toContain('routerContract')
+
+    // Verify packages/api has @orpc dependencies
+    const apiPkg = await fs.readJson(
+      path.join(tempDir, 'packages/api/package.json'),
+    )
+    expect(apiPkg.dependencies).toHaveProperty('@orpc/client')
+    expect(apiPkg.dependencies).toHaveProperty('@orpc/contract')
+    expect(apiPkg.dependencies).toHaveProperty('@orpc/openapi')
+    expect(apiPkg.dependencies).toHaveProperty('@orpc/tanstack-query')
+
+    // Verify packages/api/src/index.ts exports orpc and orpcClient with routerContract
+    const apiIndex = await fs.readFile(
+      path.join(tempDir, 'packages/api/src/index.ts'),
+      'utf8',
+    )
+    expect(apiIndex).toContain('createORPCClient')
+    expect(apiIndex).toContain('OpenAPILink')
+    expect(apiIndex).toContain('routerContract')
+    expect(apiIndex).toContain('createTanstackQueryUtils')
+    expect(apiIndex).toContain('export const orpc')
+
+    // Verify apps/server has @orpc dependencies and configuration
+    const serverPkg = await fs.readJson(
+      path.join(tempDir, 'apps/server/package.json'),
+    )
+    expect(serverPkg.dependencies).toHaveProperty('@orpc/nest')
+    expect(serverPkg.dependencies).toHaveProperty('@orpc/server')
+    expect(serverPkg.dependencies).toHaveProperty('@orpc/openapi')
+
+    const appModule = await fs.readFile(
+      path.join(tempDir, 'apps/server/src/app.module.ts'),
+      'utf8',
+    )
+    expect(appModule).toContain('ORPCModule.forRoot')
+    expect(appModule).toContain('RethrowHandlerPlugin')
+
+    const postsController = await fs.readFile(
+      path.join(tempDir, 'apps/server/src/posts/posts.controller.ts'),
+      'utf8',
+    )
+    expect(postsController).toContain('@Implement')
+  })
 })

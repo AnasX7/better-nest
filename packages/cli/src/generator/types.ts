@@ -7,6 +7,7 @@ export type Database = 'postgres' | 'sqlite' | 'none'
 export type Orm = 'drizzle' | 'none'
 export type AuthProvider = 'better-auth' | 'none'
 export type ApiDocs = 'scalar' | 'swagger' | 'none'
+export type ApiType = 'orpc' | 'none'
 
 export interface ProjectConfig {
   projectName: string
@@ -19,8 +20,10 @@ export interface ProjectConfig {
   orm: Orm
   auth: AuthProvider
   docs: ApiDocs
+  api?: ApiType
   git: boolean
   addons: string[]
+  install?: boolean
 }
 
 export interface Recipe {

@@ -34,6 +34,7 @@ import {
   type Orm,
   type AuthProvider,
   type ApiDocs,
+  type ApiType,
   type ProjectConfig,
 } from './generator'
 
@@ -43,14 +44,15 @@ async function main() {
   program
     .name('better-nest')
     .description(
-      'CLI to scaffold production-grade NestJS applications with modern TypeScript',
+      'Scaffold production-ready, type-safe NestJS applications and fullstack monorepos',
     )
-    .argument('[dir]', 'Directory name to create project in')
-    .option('--arch <architecture>', 'Architecture (standalone, monorepo)')
+    .argument('[projectName]', 'Name of the project')
+    .option('--arch <architecture>', 'Architecture type (standalone, monorepo)')
     .option(
       '--frontend <frontend>',
       'Frontend framework (next, tanstack-start, tanstack-router, none)',
     )
+    .option('--api <api>', 'API / Type-Safety transport (orpc, none)')
     .option('--http <httpAdapter>', 'HTTP platform adapter (fastify, express)')
     .option('--db <database>', 'Database (postgres, sqlite, none)')
     .option('--orm <orm>', 'ORM (drizzle, none)')
@@ -194,7 +196,40 @@ async function main() {
     }
   }
 
-  // 4. Resolve HTTP Platform Adapter
+  // 4. Resolve API / Type-Safety Transport Layer
+  let api: ApiType = cliOpts.api as ApiType
+  if (arch === 'monorepo') {
+    if (!api || !['orpc', 'none'].includes(api)) {
+      if (cliOpts.yes) {
+        api = 'orpc'
+      } else {
+        const response = await select({
+          message: 'Select API / End-to-End Type Safety:',
+          options: [
+            {
+              value: 'orpc',
+              label: 'oRPC (v2 Beta)',
+              hint: 'Contract-first type-safe RPC + OpenAPI + TanStack Query',
+            },
+            {
+              value: 'none',
+              label: 'None (Standard REST)',
+              hint: 'Remove @repo/api, use scalable feature architecture in frontend',
+            },
+          ],
+        })
+        if (isCancel(response)) {
+          cancel('Operation cancelled.')
+          process.exit(0)
+        }
+        api = response as ApiType
+      }
+    }
+  } else {
+    api = 'none'
+  }
+
+  // 5. Resolve HTTP Platform Adapter
   let http: HttpAdapter = cliOpts.http as HttpAdapter
   if (!http || !['fastify', 'express'].includes(http)) {
     if (cliOpts.yes) {
@@ -223,7 +258,7 @@ async function main() {
     }
   }
 
-  // 5. Resolve Database & ORM
+  // 6. Resolve Database & ORM
   let db: Database = cliOpts.db as Database
   if (!db || !['postgres', 'sqlite', 'none'].includes(db)) {
     if (cliOpts.yes) {
@@ -255,7 +290,7 @@ async function main() {
 
   const orm: Orm = db === 'none' ? 'none' : 'drizzle'
 
-  // 6. Resolve Authentication
+  // 7. Resolve Authentication
   let auth: AuthProvider = cliOpts.auth as AuthProvider
   if (!auth || !['better-auth', 'none'].includes(auth)) {
     if (cliOpts.yes) {
@@ -280,7 +315,7 @@ async function main() {
     }
   }
 
-  // 7. Resolve API Documentation
+  // 8. Resolve API Documentation
   let docs: ApiDocs = cliOpts.docs as ApiDocs
   if (!docs || !['scalar', 'swagger', 'none'].includes(docs)) {
     if (cliOpts.yes) {
@@ -310,7 +345,7 @@ async function main() {
     }
   }
 
-  // 8. Resolve Package Manager
+  // 9. Resolve Package Manager
   let pm: PackageManager = cliOpts.pm as PackageManager
   if (!pm || !['bun', 'pnpm', 'npm'].includes(pm)) {
     if (cliOpts.yes) {
@@ -345,7 +380,7 @@ async function main() {
     }
   }
 
-  // 9. Resolve Git
+  // 10. Resolve Git
   let shouldGit: boolean = cliOpts.git !== undefined ? cliOpts.git : true
   if (cliOpts.git === undefined && !cliOpts.yes) {
     const response = await confirm({
@@ -359,7 +394,7 @@ async function main() {
     shouldGit = response
   }
 
-  // 10. Resolve Addons
+  // 11. Resolve Addons
   const hasSpecificAddonFlag =
     cliOpts.docker !== undefined ||
     cliOpts.husky !== undefined ||
@@ -410,7 +445,7 @@ async function main() {
   if (cliOpts.mcp === true && !selectedAddons.includes('mcp'))
     selectedAddons.push('mcp')
 
-  // 11. Resolve Install
+  // 12. Resolve Install
   let shouldInstall: boolean =
     cliOpts.install !== undefined ? cliOpts.install : true
   if (cliOpts.install === undefined && !cliOpts.yes) {
@@ -432,6 +467,7 @@ async function main() {
     pm,
     arch,
     frontend,
+    api,
     http,
     db,
     orm,
@@ -484,15 +520,18 @@ async function main() {
     ]
 
     const summary = [
-      pc.dim(`Architecture: ${pc.cyan(arch)}`),
-      pc.dim(`Frontend: ${pc.cyan(frontend)}`),
-      pc.dim(`HTTP Adapter: ${pc.cyan(http)}`),
-      pc.dim(`Database & ORM: ${pc.cyan(`${db} + ${orm}`)}`),
-      pc.dim(`Auth: ${pc.cyan(auth)}`),
-      pc.dim(`Docs: ${pc.cyan(docs)}`),
-      pc.dim(`Package Manager: ${pc.cyan(pm)}`),
+      pc.dim(`Architecture:      ${pc.cyan(arch)}`),
+      pc.dim(`Frontend:          ${pc.cyan(frontend)}`),
+      ...(arch === 'monorepo'
+        ? [pc.dim(`API Transport:     ${pc.cyan(api)}`)]
+        : []),
+      pc.dim(`HTTP Adapter:      ${pc.cyan(http)}`),
+      pc.dim(`Database & ORM:    ${pc.cyan(`${db} + ${orm}`)}`),
+      pc.dim(`Auth:              ${pc.cyan(auth)}`),
+      pc.dim(`Docs:              ${pc.cyan(docs)}`),
+      pc.dim(`Package Manager:   ${pc.cyan(pm)}`),
       pc.dim(
-        `Addons: ${pc.cyan(selectedAddons.length > 0 ? selectedAddons.join(', ') : 'none')}`,
+        `Addons:            ${pc.cyan(selectedAddons.length > 0 ? selectedAddons.join(', ') : 'none')}`,
       ),
       '',
       ...nextSteps.map((step) => pc.cyan(`  $ ${step}`)),

@@ -10,19 +10,23 @@ export type CreatePostDto = z.infer<typeof createPostSchema>
 export const updatePostSchema = createPostSchema.partial()
 export type UpdatePostDto = z.infer<typeof updatePostSchema>
 
-export interface PostAuthor {
-  id: string
-  name: string
-  email: string
-  image: string | null
-}
+export const postAuthorSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  email: z.string(),
+  image: z.string().nullable(),
+})
 
-export interface PostResponse {
-  id: string
-  title: string
-  content: string | null
-  userId: string
-  createdAt: string
-  updatedAt: string
-  author?: PostAuthor | null
-}
+export type PostAuthor = z.infer<typeof postAuthorSchema>
+
+export const postResponseSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  content: z.string().nullable(),
+  userId: z.string(),
+  createdAt: z.union([z.string(), z.date()]),
+  updatedAt: z.union([z.string(), z.date()]),
+  author: postAuthorSchema.nullish(),
+})
+
+export type PostResponse = z.infer<typeof postResponseSchema>
