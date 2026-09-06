@@ -86,7 +86,7 @@ async function main() {
     .option('--install', 'Install dependencies')
     .option('--no-install', 'Skip dependency installation')
     .option('-y, --yes', 'Skip prompts and use defaults')
-    .version('0.2.0')
+    .version('0.3.0')
 
   program.parse()
 

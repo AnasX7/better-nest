@@ -9,21 +9,21 @@ The ultimate CLI tool for scaffolding modern, production-ready NestJS applicatio
 
 ## ✨ Features & Architecture
 
-| Capability              | Options Supported                                                                                     |
-| :---------------------- | :---------------------------------------------------------------------------------------------------- |
-| **Architecture**        | **Standalone API** (single package) or **Turborepo Monorepo** (`apps/` & `packages/`)                 |
-| **HTTP Platform**       | **Fastify** (blazing fast default) or **Express**                                                     |
-| **Type-Safety & RPC**   | **oRPC** (contract-first router with `@orpc/contract` & inferred client) or **REST**                  |
-| **Database & ODM**      | **PostgreSQL** / **SQLite** (via Drizzle ORM) or **MongoDB** (via `@nestjs/mongoose` + `mongoose`)    |
-| **Validation**          | **Zod** (Standard Schema pipe) or **class-validator** (classic NestJS `ValidationPipe`)               |
-| **Authentication**      | **Better Auth** (with native Drizzle or MongoDB adapters) or **None**                                 |
-| **API Documentation**   | **Scalar** (modern interactive API reference) or **Swagger UI**                                       |
-| **Frontend (Monorepo)** | **Next.js 16 App Router** (with Tailwind CSS v4 & shadcn/ui), **TanStack Start**, or **Pure Backend** |
-| **Background Jobs**     | **BullMQ Addon** (Redis-backed queues & workers via `@nestjs/bullmq`)                                 |
-| **Caching**             | **Cache Manager Addon** (`@nestjs/cache-manager` in-memory/global caching)                            |
-| **Cloud Storage**       | **Cloud Storage Addon** (`@aws-sdk/client-s3` for S3 / R2 / MinIO)                                    |
-| **Containerization**    | **Docker Addon** (multi-stage Dockerfile + Docker Compose with Postgres/Mongo/Redis/MinIO)            |
-| **Tooling & Quality**   | **Oxlint** + **Oxfmt** (Rust-based linter/formatter) & **Vitest** for fast unit/e2e testing           |
+| Capability            | Options Supported                                                                                    |
+| :-------------------- | :--------------------------------------------------------------------------------------------------- |
+| **Architecture**      | **Standalone API** (single package) or **Turborepo Monorepo** (`apps/` & `packages/`)                |
+| **HTTP Platform**     | **Fastify** (blazing fast default) or **Express**                                                    |
+| **Type-Safety & RPC** | **oRPC** (contract-first router with `@orpc/contract` & inferred client) or **REST**                 |
+| **Database & ODM**    | **PostgreSQL** / **SQLite** (via Drizzle ORM) or **MongoDB** (via `@nestjs/mongoose` + `mongoose`)   |
+| **Validation**        | **Zod** (Standard Schema pipe) or **class-validator** (classic NestJS `ValidationPipe`)              |
+| **Authentication**    | **Better Auth** (with native Drizzle or MongoDB adapters) or **None**                                |
+| **API Documentation** | **Scalar** (modern interactive API reference) or **Swagger UI**                                      |
+| **Frontend**          | **Next.js 16 App Router**, **TanStack Start**, **TanStack Router SPA** (Vite 8), or **Pure Backend** |
+| **Background Jobs**   | **BullMQ Addon** (Redis-backed queues & workers via `@nestjs/bullmq`)                                |
+| **Caching**           | **Cache Manager Addon** (`@nestjs/cache-manager` in-memory/global caching)                           |
+| **Cloud Storage**     | **Cloud Storage Addon** (`@aws-sdk/client-s3` for S3 / R2 / MinIO)                                   |
+| **Containerization**  | **Docker Addon** (multi-stage Dockerfile + Docker Compose with Postgres/Mongo/Redis/MinIO)           |
+| **Tooling & Quality** | **Oxlint** + **Oxfmt** (Rust-based linter/formatter) & **Vitest** for fast unit/e2e testing          |
 
 ---
 
