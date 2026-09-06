@@ -27,7 +27,12 @@ export function composeAppE2eSpecContent(config: ProjectConfig): string {
 
   if (hasDb) {
     if (config.db === 'mongodb') {
-      imports.push("import { MongooseHealthIndicator } from '@nestjs/terminus'")
+      imports.push(
+        "import { MongooseHealthIndicator } from '@nestjs/terminus'",
+        "import { DatabaseModule } from '@/database/database.module'",
+        "import { DatabaseService } from '@/database/database.service'",
+        "import { PostsModule } from '@/posts/posts.module'",
+      )
     } else {
       imports.push(
         "import { DatabaseService } from '@/database/database.service'",
@@ -41,7 +46,22 @@ export function composeAppE2eSpecContent(config: ProjectConfig): string {
 
   const dbMock = hasDb
     ? config.db === 'mongodb'
-      ? `\n      .overrideProvider(MongooseHealthIndicator)
+      ? `\n      .overrideModule(DatabaseModule)
+      .useModule({
+        module: class MockDatabaseModule {},
+        providers: [
+          {
+            provide: DatabaseService,
+            useValue: { connection: { readyState: 1 } },
+          },
+        ],
+        exports: [DatabaseService],
+      })
+      .overrideModule(PostsModule)
+      .useModule({
+        module: class MockPostsModule {},
+      })
+      .overrideProvider(MongooseHealthIndicator)
       .useValue({
         pingCheck: vi.fn().mockResolvedValue({ database: { status: 'up' } }),
       })`

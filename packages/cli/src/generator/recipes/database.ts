@@ -499,7 +499,7 @@ export type PostDocument = HydratedDocument<Post>
   timestamps: true,
   toJSON: {
     virtuals: true,
-    transform: (_, ret) => {
+    transform: (_, ret: any) => {
       ret.id = ret._id.toString()
       delete ret.__v
     },
@@ -587,7 +587,7 @@ export class PostsService {
     return {
       id: created._id.toString(),
       title: created.title,
-      content: created.content,
+      content: created.content ?? null,
       userId: created.userId,
       createdAt: (created as any).createdAt,
       updatedAt: (created as any).updatedAt,
@@ -613,7 +613,7 @@ export class PostsService {
     const data = items.map((item: any) => ({
       id: item._id.toString(),
       title: item.title,
-      content: item.content,
+      content: item.content ?? null,
       userId: item.userId,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
@@ -637,7 +637,7 @@ export class PostsService {
     return {
       id: (item as any)._id.toString(),
       title: (item as any).title,
-      content: (item as any).content,
+      content: (item as any).content ?? null,
       userId: (item as any).userId,
       createdAt: (item as any).createdAt,
       updatedAt: (item as any).updatedAt,
@@ -659,7 +659,7 @@ export class PostsService {
     return {
       id: post._id.toString(),
       title: post.title,
-      content: post.content,
+      content: post.content ?? null,
       userId: post.userId,
       createdAt: (post as any).createdAt,
       updatedAt: (post as any).updatedAt,
@@ -708,7 +708,7 @@ export class PostsService {
     return {
       id: created._id.toString(),
       title: created.title,
-      content: created.content,
+      content: created.content ?? null,
       userId: created.userId,
       createdAt: (created as any).createdAt,
       updatedAt: (created as any).updatedAt,
@@ -734,7 +734,7 @@ export class PostsService {
     const data = items.map((item: any) => ({
       id: item._id.toString(),
       title: item.title,
-      content: item.content,
+      content: item.content ?? null,
       userId: item.userId,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
@@ -758,7 +758,7 @@ export class PostsService {
     return {
       id: (item as any)._id.toString(),
       title: (item as any).title,
-      content: (item as any).content,
+      content: (item as any).content ?? null,
       userId: (item as any).userId,
       createdAt: (item as any).createdAt,
       updatedAt: (item as any).updatedAt,
@@ -780,7 +780,7 @@ export class PostsService {
     return {
       id: post._id.toString(),
       title: post.title,
-      content: post.content,
+      content: post.content ?? null,
       userId: post.userId,
       createdAt: (post as any).createdAt,
       updatedAt: (post as any).updatedAt,
@@ -1001,6 +1001,18 @@ async function applyMonorepoMongo(targetDir: string, config: ProjectConfig) {
       mongoose: '^8.12.0',
       mongodb: '^6.13.0',
     })
+  }
+
+  // 1b. Update packages/db/tsconfig.json for decorators
+  const dbTsconfigPath = path.join(dbPkgDir, 'tsconfig.json')
+  if (await fs.pathExists(dbTsconfigPath)) {
+    const tsconfig = await fs.readJson(dbTsconfigPath)
+    tsconfig.compilerOptions = {
+      ...tsconfig.compilerOptions,
+      experimentalDecorators: true,
+      emitDecoratorMetadata: true,
+    }
+    await fs.writeJson(dbTsconfigPath, tsconfig, { spaces: 2 })
   }
 
   // 2. Remove packages/db/drizzle.config.ts

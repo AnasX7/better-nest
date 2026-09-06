@@ -97,7 +97,7 @@ export function composeAppModuleContent(config: ProjectConfig): string {
         }),
       ],
       interceptors: [
-        onError((error) => {
+        onError((error: any) => {
           orpcLogger.error(\`[oRPC Error]: \${error.message}\`, error.stack)
         }),
       ],
