@@ -96,7 +96,7 @@ async function createTanStackStartApp(appDir: string) {
     dependencies: {
       '@repo/contracts': 'workspace:*',
       '@repo/ui': 'workspace:*',
-      '@tanstack/react-router': '^1.170.32',
+      '@tanstack/react-router': '^1.170.33',
       '@tanstack/react-start': '^1.168.49',
       clsx: '^2.1.1',
       'lucide-react': '^1.38.0',
@@ -107,7 +107,7 @@ async function createTanStackStartApp(appDir: string) {
     devDependencies: {
       '@repo/tsconfig': 'workspace:*',
       '@tailwindcss/postcss': '^4.0.9',
-      '@tanstack/router-plugin': '^1.168.35',
+      '@tanstack/router-plugin': '^1.168.36',
       '@types/node': '^24.0.0',
       '@types/react': '^19.2.18',
       '@types/react-dom': '^19.2.5',
@@ -345,7 +345,7 @@ async function createTanStackRouterClient(clientDir: string) {
       preview: 'vite preview',
     },
     dependencies: {
-      '@tanstack/react-router': '^1.170.32',
+      '@tanstack/react-router': '^1.170.33',
       clsx: '^2.1.1',
       'lucide-react': '^1.38.0',
       react: '^19.2.8',
@@ -354,7 +354,7 @@ async function createTanStackRouterClient(clientDir: string) {
     },
     devDependencies: {
       '@tailwindcss/postcss': '^4.0.9',
-      '@tanstack/router-plugin': '^1.168.35',
+      '@tanstack/router-plugin': '^1.168.36',
       '@types/node': '^24.0.0',
       '@types/react': '^19.2.18',
       '@types/react-dom': '^19.2.5',
@@ -583,7 +583,7 @@ async function createTanStackRouterMonorepoApp(
   const dependencies: Record<string, string> = {
     '@repo/contracts': 'workspace:*',
     '@repo/ui': 'workspace:*',
-    '@tanstack/react-router': '^1.170.32',
+    '@tanstack/react-router': '^1.170.33',
     '@tanstack/react-query': '^5.90.2',
     clsx: '^2.1.1',
     'lucide-react': '^1.38.0',
@@ -611,7 +611,7 @@ async function createTanStackRouterMonorepoApp(
     devDependencies: {
       '@repo/tsconfig': 'workspace:*',
       '@tailwindcss/postcss': '^4.0.9',
-      '@tanstack/router-plugin': '^1.168.35',
+      '@tanstack/router-plugin': '^1.168.36',
       '@types/node': '^24.0.0',
       '@types/react': '^19.2.18',
       '@types/react-dom': '^19.2.5',
