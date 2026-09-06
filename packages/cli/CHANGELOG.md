@@ -16,6 +16,9 @@
   - Production `mongo:7-jammy` service and volumes in Docker Compose.
 - **Validation Library Selection (`--validation zod | class-validator`)**:
   - Choice between `zod` (using Standard Schema validation) and `class-validator` (using classic NestJS `ValidationPipe`).
+- **TanStack Router Client SPA (`--frontend tanstack-router`)**:
+  - First-class support for Vite + React 19 + TanStack Router client SPAs in both Turborepo monorepos (`apps/web`) and standalone projects (`client/`).
+  - Native oRPC client hooks with TanStack Query, Tailwind CSS v4, and Nginx production Dockerfile.
 - **New Production Addons (`--bullmq`, `--cache`, `--storage`)**:
   - **BullMQ Addon**: Queue and background worker processing with `@nestjs/bullmq`, sample `@Processor('default')`, and Docker Compose Redis service.
   - **Cache Manager Addon**: In-memory and global caching via `@nestjs/cache-manager`.

@@ -245,6 +245,29 @@ EXPOSE 3000
 CMD ["node", "apps/web/dist/server/index.mjs"]
 `
     await fs.writeFile(webDockerPath, tanstackStartDockerfile, 'utf8')
+  } else if (ctx.frontend === 'tanstack-router') {
+    const tanstackRouterDockerfile = `# Stage 1: Build TanStack Router SPA application
+FROM oven/bun:1-alpine AS builder
+
+WORKDIR /app
+
+COPY package.json bun.lock turbo.json ./
+COPY packages ./packages
+COPY apps/web ./apps/web
+
+RUN bun install --frozen-lockfile
+RUN cd apps/web && bun run build
+
+# Stage 2: Production runtime with Nginx
+FROM nginx:alpine AS runner
+
+COPY --from=builder /app/apps/web/dist /usr/share/nginx/html
+
+EXPOSE 80
+
+CMD ["nginx", "-g", "daemon off;"]
+`
+    await fs.writeFile(webDockerPath, tanstackRouterDockerfile, 'utf8')
   }
 
   // 3. Adapt docker-compose.yml
@@ -306,6 +329,8 @@ CMD ["node", "apps/web/dist/server/index.mjs"]
     // Handle frontend: if none, remove web service block
     if (ctx.frontend === 'none') {
       content = content.replace(/\s*web:[\s\S]*?start_period: 10s\n?/, '')
+    } else if (ctx.frontend === 'tanstack-router') {
+      content = content.replace(/'3000:3000'/, "'3000:80'")
     }
 
     // Handle auth: if none, remove auth secret

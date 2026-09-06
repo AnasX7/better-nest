@@ -164,7 +164,7 @@ async function main() {
   let frontend: Frontend = cliOpts.frontend as Frontend
   const validFrontends =
     arch === 'monorepo'
-      ? ['next', 'tanstack-start', 'none']
+      ? ['next', 'tanstack-start', 'tanstack-router', 'none']
       : ['none', 'tanstack-router']
 
   if (!frontend || !validFrontends.includes(frontend)) {
@@ -183,6 +183,11 @@ async function main() {
                 value: 'tanstack-start',
                 label: 'TanStack Start',
                 hint: 'Fullstack SSR React framework + TanStack Router',
+              },
+              {
+                value: 'tanstack-router',
+                label: 'TanStack Router (SPA)',
+                hint: 'Pure client-side Vite + React 19 SPA with Tailwind v4',
               },
               { value: 'none', label: 'None', hint: 'Pure backend monorepo' },
             ]

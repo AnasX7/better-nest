@@ -1012,4 +1012,71 @@ describe('create-better-nest Generator Engine', () => {
     )
     expect(dockerCompose).toContain('minio:')
   })
+  it('scaffolds Monorepo with TanStack Router (Vite React SPA) and Nginx Docker', async () => {
+    const monoRouterConfig: ProjectConfig = {
+      projectName: 'test-mono-tanstack-router',
+      targetDir: tempDir,
+      arch: 'monorepo',
+      frontend: 'tanstack-router',
+      api: 'orpc',
+      http: 'fastify',
+      db: 'postgres',
+      orm: 'drizzle',
+      auth: 'better-auth',
+      docs: 'scalar',
+      pm: 'bun',
+      git: false,
+      install: false,
+      addons: ['docker'],
+    }
+
+    await executeGenerator(monoRouterConfig)
+
+    // Verify apps/web package.json
+    const webPkg = await fs.readJson(
+      path.join(tempDir, 'apps/web/package.json'),
+    )
+    expect(webPkg.name).toBe('@repo/web')
+    expect(webPkg.dependencies).toHaveProperty('@tanstack/react-router')
+    expect(webPkg.dependencies).toHaveProperty('@tanstack/react-query')
+    expect(webPkg.dependencies).toHaveProperty('@repo/ui')
+    expect(webPkg.dependencies).toHaveProperty('@repo/contracts')
+    expect(webPkg.dependencies).toHaveProperty('@repo/api')
+    expect(webPkg.devDependencies).toHaveProperty('@tanstack/router-plugin')
+    expect(webPkg.devDependencies).toHaveProperty('@vitejs/plugin-react')
+
+    // Verify routes and vite config
+    expect(
+      await fs.pathExists(path.join(tempDir, 'apps/web/vite.config.ts')),
+    ).toBe(true)
+    expect(
+      await fs.pathExists(path.join(tempDir, 'apps/web/src/routes/__root.tsx')),
+    ).toBe(true)
+    expect(
+      await fs.pathExists(path.join(tempDir, 'apps/web/src/routes/posts.tsx')),
+    ).toBe(true)
+
+    const postsContent = await fs.readFile(
+      path.join(tempDir, 'apps/web/src/routes/posts.tsx'),
+      'utf8',
+    )
+    expect(postsContent).toContain('orpc.posts.list.queryOptions()')
+
+    // Verify Dockerfile uses Nginx runner for static SPA
+    const dockerfile = await fs.readFile(
+      path.join(tempDir, 'apps/web/Dockerfile'),
+      'utf8',
+    )
+    expect(dockerfile).toContain('FROM nginx:alpine AS runner')
+    expect(dockerfile).toContain(
+      'COPY --from=builder /app/apps/web/dist /usr/share/nginx/html',
+    )
+
+    // Verify docker-compose.yml maps 3000:80
+    const dockerCompose = await fs.readFile(
+      path.join(tempDir, 'docker-compose.yml'),
+      'utf8',
+    )
+    expect(dockerCompose).toContain("'3000:80'")
+  })
 })

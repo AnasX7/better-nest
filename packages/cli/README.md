@@ -89,29 +89,29 @@ bun create better-nest@latest my-api \
 
 ## 📖 CLI Flag Reference
 
-| Flag                       | Values                                  | Description                                                          | Default               |
-| :------------------------- | :-------------------------------------- | :------------------------------------------------------------------- | :-------------------- |
-| `[projectName]`            | `string`                                | Directory name for the new project                                   | `my-nest-app`         |
-| `--arch`                   | `standalone`, `monorepo`                | Architecture type                                                    | Interactive prompt    |
-| `--frontend`               | `next`, `tanstack-start`, `none`        | Frontend application (monorepo only)                                 | `next`                |
-| `--api`                    | `orpc`, `none`                          | End-to-end type safety transport                                     | `orpc`                |
-| `--validation`             | `zod`, `class-validator`                | DTO and schema validation library                                    | `zod`                 |
-| `--http`                   | `fastify`, `express`                    | NestJS HTTP platform adapter                                         | `fastify`             |
-| `--db`                     | `postgres`, `sqlite`, `mongodb`, `none` | Database backend                                                     | `postgres`            |
-| `--orm`                    | `drizzle`, `mongoose`, `none`           | ORM / ODM library                                                    | Inferred from `--db`  |
-| `--auth`                   | `better-auth`, `none`                   | Authentication solution                                              | `better-auth`         |
-| `--docs`                   | `scalar`, `swagger`, `none`             | Interactive API documentation                                        | `scalar`              |
-| `--pm`                     | `bun`, `pnpm`, `npm`                    | Package manager                                                      | Detected from runtime |
-| `-a, --addons`             | `string[]`                              | Addons list (`husky`, `docker`, `mcp`, `bullmq`, `cache`, `storage`) | Default enabled       |
-| `--docker / --no-docker`   | `boolean`                               | Include multi-stage Dockerfile and Docker Compose                    | `true`                |
-| `--husky / --no-husky`     | `boolean`                               | Setup Git hooks with Husky and lint-staged                           | `true` (if git)       |
-| `--mcp / --no-mcp`         | `boolean`                               | AI Agent Model Context Protocol config (`.mcp.json`)                 | `true`                |
-| `--bullmq / --no-bullmq`   | `boolean`                               | BullMQ & Redis queue setup with sample worker                        | `false`               |
-| `--cache / --no-cache`     | `boolean`                               | Cache Manager setup with `@nestjs/cache-manager`                     | `false`               |
-| `--storage / --no-storage` | `boolean`                               | Cloud Storage setup with `@aws-sdk/client-s3` (MinIO/S3)             | `false`               |
-| `--git / --no-git`         | `boolean`                               | Initialize a git repository                                          | `true`                |
-| `--install / --no-install` | `boolean`                               | Automatically install dependencies                                   | `true`                |
-| `-y, --yes`                | `boolean`                               | Skip all prompts and accept defaults                                 | `false`               |
+| Flag                       | Values                                              | Description                                                          | Default               |
+| :------------------------- | :-------------------------------------------------- | :------------------------------------------------------------------- | :-------------------- |
+| `[projectName]`            | `string`                                            | Directory name for the new project                                   | `my-nest-app`         |
+| `--arch`                   | `standalone`, `monorepo`                            | Architecture type                                                    | Interactive prompt    |
+| `--frontend`               | `next`, `tanstack-start`, `tanstack-router`, `none` | Frontend application framework                                       | `next`                |
+| `--api`                    | `orpc`, `none`                                      | End-to-end type safety transport                                     | `orpc`                |
+| `--validation`             | `zod`, `class-validator`                            | DTO and schema validation library                                    | `zod`                 |
+| `--http`                   | `fastify`, `express`                                | NestJS HTTP platform adapter                                         | `fastify`             |
+| `--db`                     | `postgres`, `sqlite`, `mongodb`, `none`             | Database backend                                                     | `postgres`            |
+| `--orm`                    | `drizzle`, `mongoose`, `none`                       | ORM / ODM library                                                    | Inferred from `--db`  |
+| `--auth`                   | `better-auth`, `none`                               | Authentication solution                                              | `better-auth`         |
+| `--docs`                   | `scalar`, `swagger`, `none`                         | Interactive API documentation                                        | `scalar`              |
+| `--pm`                     | `bun`, `pnpm`, `npm`                                | Package manager                                                      | Detected from runtime |
+| `-a, --addons`             | `string[]`                                          | Addons list (`husky`, `docker`, `mcp`, `bullmq`, `cache`, `storage`) | Default enabled       |
+| `--docker / --no-docker`   | `boolean`                                           | Include multi-stage Dockerfile and Docker Compose                    | `true`                |
+| `--husky / --no-husky`     | `boolean`                                           | Setup Git hooks with Husky and lint-staged                           | `true` (if git)       |
+| `--mcp / --no-mcp`         | `boolean`                                           | AI Agent Model Context Protocol config (`.mcp.json`)                 | `true`                |
+| `--bullmq / --no-bullmq`   | `boolean`                                           | BullMQ & Redis queue setup with sample worker                        | `false`               |
+| `--cache / --no-cache`     | `boolean`                                           | Cache Manager setup with `@nestjs/cache-manager`                     | `false`               |
+| `--storage / --no-storage` | `boolean`                                           | Cloud Storage setup with `@aws-sdk/client-s3` (MinIO/S3)             | `false`               |
+| `--git / --no-git`         | `boolean`                                           | Initialize a git repository                                          | `true`                |
+| `--install / --no-install` | `boolean`                                           | Automatically install dependencies                                   | `true`                |
+| `-y, --yes`                | `boolean`                                           | Skip all prompts and accept defaults                                 | `false`               |
 
 ---
 

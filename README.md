@@ -67,7 +67,7 @@ bun create better-nest@latest my-app \
 ### Full Flag Reference
 
 - `--arch <standalone|monorepo>`
-- `--frontend <next|tanstack-start|none>`
+- `--frontend <next|tanstack-start|tanstack-router|none>`
 - `--api <orpc|none>`
 - `--validation <zod|class-validator>`
 - `--http <fastify|express>`
