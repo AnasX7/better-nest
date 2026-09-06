@@ -213,28 +213,7 @@ export const api = new ApiClient()
         await fs.writeJson(serverPkgPath, pkg, { spaces: 2 })
       }
 
-      // 7. Configure ORPCModule.forRoot with RethrowHandlerPlugin and error interceptor in apps/server/src/app.module.ts
-      const appModulePath = path.join(serverDir, 'src/app.module.ts')
-      if (await fs.pathExists(appModulePath)) {
-        let content = await fs.readFile(appModulePath, 'utf8')
-        if (!content.includes('ORPCModule')) {
-          const importsAddition = `import { Logger, Module } from '@nestjs/common'\nimport { ORPCModule } from '@orpc/nest'\nimport { onError, ORPCError } from '@orpc/server'\nimport { RethrowHandlerPlugin } from '@orpc/server/plugins'\n\nconst orpcLogger = new Logger('oRPC')\n`
-          content = content.replace(
-            `import { Module } from '@nestjs/common'`,
-            importsAddition,
-          )
-
-          const orpcConfig = `ORPCModule.forRoot({\n      plugins: [\n        new RethrowHandlerPlugin({\n          filter: (error) => !(error instanceof ORPCError),\n        }),\n      ],\n      interceptors: [\n        onError((error) => {\n          orpcLogger.error(\`[oRPC Error]: \${error.message}\`, error.stack)\n        }),\n      ],\n    }),`
-
-          content = content.replace(
-            /imports:\s*\[/,
-            `imports: [\n    ${orpcConfig}`,
-          )
-          await fs.writeFile(appModulePath, content, 'utf8')
-        }
-      }
-
-      // 8. Update apps/server/src/posts/posts.controller.ts to implement routerContract.posts
+      // 7. Update apps/server/src/posts/posts.controller.ts to implement routerContract.posts
       const postsControllerPath = path.join(
         serverDir,
         'src/posts/posts.controller.ts',

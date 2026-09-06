@@ -4,6 +4,7 @@ import { authRecipe } from './recipes/auth'
 import { docsRecipe } from './recipes/docs'
 import { frontendRecipe } from './recipes/frontend'
 import { apiRecipe } from './recipes/api'
+import { composeProject } from './composers/index'
 import { runAddonEngine } from '../addons/index'
 import { copyTemplate } from '../utils/template'
 import type { ProjectConfig, Recipe } from './types'
@@ -33,7 +34,10 @@ export async function executeGenerator(config: ProjectConfig): Promise<void> {
     await recipe.apply(config)
   }
 
-  // 3. Apply addons engine
+  // 3. Compose dynamic core files deterministically
+  await composeProject(config)
+
+  // 4. Apply addons engine
   await runAddonEngine({
     projectName: config.projectName,
     targetDir: config.targetDir,
@@ -49,3 +53,5 @@ export async function executeGenerator(config: ProjectConfig): Promise<void> {
 }
 
 export * from './types'
+export * from './composers'
+export * from './transforms'

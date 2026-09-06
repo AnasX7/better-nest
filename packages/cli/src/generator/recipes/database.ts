@@ -1,6 +1,11 @@
 import path from 'path'
 import fs from 'fs-extra'
 import type { ProjectConfig, Recipe } from '../types'
+import {
+  addDependencies,
+  removeDependencies,
+  updatePackageJson,
+} from '../transforms/package-json'
 
 const sqlitePostsSchema = `import { relations } from 'drizzle-orm'
 import { sqliteTable, text, integer } from 'drizzle-orm/sqlite-core'
@@ -149,13 +154,13 @@ export type NewVerification = typeof verification.$inferInsert
 
 export const databaseRecipe: Recipe = {
   id: 'database',
-  name: 'Database / ORM Recipe',
+  name: 'Database & ORM',
   async apply(config: ProjectConfig) {
     if (config.db === 'none') {
       if (config.arch === 'standalone') {
-        await applyStandaloneNoDb(config.targetDir, config.auth)
+        await applyStandaloneNoDb(config.targetDir)
       } else {
-        await applyMonorepoNoDb(config.targetDir, config.auth)
+        await applyMonorepoNoDb(config.targetDir)
       }
     } else if (config.db === 'sqlite') {
       if (config.arch === 'standalone') {
@@ -168,18 +173,15 @@ export const databaseRecipe: Recipe = {
 }
 
 async function applyStandaloneSqlite(targetDir: string) {
-  // 1. Update package.json: replace postgres with better-sqlite3
+  // 1. Update package.json
   const pkgPath = path.join(targetDir, 'package.json')
   if (await fs.pathExists(pkgPath)) {
-    const pkg = await fs.readJson(pkgPath)
-    delete pkg.dependencies['postgres']
-    delete pkg.devDependencies['@types/pg']
-    pkg.dependencies['better-sqlite3'] = '^11.8.1'
-    pkg.devDependencies['@types/better-sqlite3'] = '^7.6.12'
-    await fs.writeJson(pkgPath, pkg, { spaces: 2 })
+    await removeDependencies(pkgPath, ['postgres', '@types/pg'])
+    await addDependencies(pkgPath, { 'better-sqlite3': '^11.8.1' })
+    await addDependencies(pkgPath, { '@types/better-sqlite3': '^7.6.12' }, true)
   }
 
-  // 2. Update drizzle.config.ts: dialect sqlite
+  // 2. Update drizzle.config.ts
   const drizzleConfigPath = path.join(targetDir, 'drizzle.config.ts')
   if (await fs.pathExists(drizzleConfigPath)) {
     const sqliteDrizzleConfig = `import { defineConfig } from 'drizzle-kit'
@@ -196,7 +198,7 @@ export default defineConfig({
     await fs.writeFile(drizzleConfigPath, sqliteDrizzleConfig, 'utf8')
   }
 
-  // 3. Update database.service.ts: better-sqlite3 driver
+  // 3. Update database.service.ts
   const dbServicePath = path.join(targetDir, 'src/database/database.service.ts')
   if (await fs.pathExists(dbServicePath)) {
     const sqliteDbService = `import { Injectable, OnModuleDestroy } from '@nestjs/common'
@@ -241,34 +243,18 @@ export class DatabaseService implements OnModuleDestroy {
     await fs.writeFile(authSchemaPath, sqliteAuthSchema, 'utf8')
   }
 
-  // 5. Update auth.ts
+  // 5. Update auth.ts adapter if auth exists
   const authPath = path.join(targetDir, 'src/auth/auth.ts')
   if (await fs.pathExists(authPath)) {
     let content = await fs.readFile(authPath, 'utf8')
     content = content.replace(
-      /import \{ drizzle \} from 'drizzle-orm\/postgres-js'\nimport postgres from 'postgres'/,
-      "import { drizzle } from 'drizzle-orm/better-sqlite3'\nimport Database from 'better-sqlite3'",
+      /drizzleAdapter\(\w+,\s*\{\s*provider:\s*'pg'/g,
+      "drizzleAdapter(db, { provider: 'sqlite'",
     )
-    content = content.replace(
-      /const client = postgres\([^)]*\)\nconst db = drizzle\(client, \{ schema \}\)/,
-      "const client = new Database('./sqlite.db')\nconst db = drizzle(client, { schema })",
-    )
-    content = content.replace(/provider:\s*'pg'/, "provider: 'sqlite'")
     await fs.writeFile(authPath, content, 'utf8')
   }
 
-  // 6. Update health.controller.ts for sqlite (replace .execute with .run)
-  const healthPath = path.join(targetDir, 'src/health/health.controller.ts')
-  if (await fs.pathExists(healthPath)) {
-    let content = await fs.readFile(healthPath, 'utf8')
-    content = content.replace(
-      /\.execute\(sql`SELECT 1`\)/,
-      '.run(sql`SELECT 1`)',
-    )
-    await fs.writeFile(healthPath, content, 'utf8')
-  }
-
-  // 7. Update seed.ts
+  // 6. Update seed.ts
   const seedPath = path.join(targetDir, 'src/database/seed.ts')
   if (await fs.pathExists(seedPath)) {
     const sqliteSeed = `import { drizzle } from 'drizzle-orm/better-sqlite3'
@@ -294,50 +280,23 @@ await seed()
 `
     await fs.writeFile(seedPath, sqliteSeed, 'utf8')
   }
-
-  // 8. Update env.ts
-  const envPath = path.join(targetDir, 'src/config/env.ts')
-  if (await fs.pathExists(envPath)) {
-    let content = await fs.readFile(envPath, 'utf8')
-    content = content.replace(
-      /\.default\('postgresql:\/\/[^']+'\)/,
-      ".default('./sqlite.db')",
-    )
-    await fs.writeFile(envPath, content, 'utf8')
-  }
-
-  // 9. Update .env files
-  const envFiles = [
-    path.join(targetDir, '.env'),
-    path.join(targetDir, '.env.example'),
-  ]
-  for (const envFile of envFiles) {
-    if (await fs.pathExists(envFile)) {
-      let content = await fs.readFile(envFile, 'utf8')
-      content = content.replace(
-        /DATABASE_URL=[^\n]+/,
-        'DATABASE_URL=./sqlite.db',
-      )
-      await fs.writeFile(envFile, content, 'utf8')
-    }
-  }
 }
 
 async function applyMonorepoSqlite(targetDir: string) {
   const dbPkgDir = path.join(targetDir, 'packages/db')
   const authPkgDir = path.join(targetDir, 'packages/auth')
   const serverDir = path.join(targetDir, 'apps/server')
-  const envPkgDir = path.join(targetDir, 'packages/env')
 
   // 1. Update packages/db/package.json
   const dbPkgPath = path.join(dbPkgDir, 'package.json')
   if (await fs.pathExists(dbPkgPath)) {
-    const pkg = await fs.readJson(dbPkgPath)
-    delete pkg.dependencies['postgres']
-    delete pkg.devDependencies['@types/pg']
-    pkg.dependencies['better-sqlite3'] = '^11.8.1'
-    pkg.devDependencies['@types/better-sqlite3'] = '^7.6.12'
-    await fs.writeJson(dbPkgPath, pkg, { spaces: 2 })
+    await removeDependencies(dbPkgPath, ['postgres', '@types/pg'])
+    await addDependencies(dbPkgPath, { 'better-sqlite3': '^11.8.1' })
+    await addDependencies(
+      dbPkgPath,
+      { '@types/better-sqlite3': '^7.6.12' },
+      true,
+    )
   }
 
   // 2. Update packages/db/drizzle.config.ts
@@ -362,18 +321,17 @@ export default defineConfig({
   if (await fs.pathExists(dbIndexPath)) {
     const sqliteDbIndex = `import { drizzle } from 'drizzle-orm/better-sqlite3'
 import Database from 'better-sqlite3'
-import { env } from '@repo/env/server'
 import * as schema from './schema'
 
-export * from './schema'
-
-export function createDbClient(url = env.DATABASE_URL || './sqlite.db') {
+export function createDbClient() {
+  const url = process.env.DATABASE_URL || './sqlite.db'
   const client = new Database(url)
   const db = drizzle(client, { schema })
   return { client, db }
 }
 
 export const { client, db } = createDbClient()
+export * from './schema'
 export type Database = typeof db
 `
     await fs.writeFile(dbIndexPath, sqliteDbIndex, 'utf8')
@@ -424,29 +382,19 @@ export class DatabaseService implements OnModuleDestroy {
     await fs.writeFile(dbServicePath, sqliteDbService, 'utf8')
   }
 
-  // 7. Update apps/server/package.json
+  // 7. Update apps/server package.json
   const serverPkgPath = path.join(serverDir, 'package.json')
   if (await fs.pathExists(serverPkgPath)) {
-    const pkg = await fs.readJson(serverPkgPath)
-    delete pkg.dependencies['postgres']
-    delete pkg.devDependencies['@types/pg']
-    pkg.dependencies['better-sqlite3'] = '^11.8.1'
-    pkg.devDependencies['@types/better-sqlite3'] = '^7.6.12'
-    await fs.writeJson(serverPkgPath, pkg, { spaces: 2 })
-  }
-
-  // 8. Update apps/server/src/health/health.controller.ts (replace .execute with .run)
-  const healthPath = path.join(serverDir, 'src/health/health.controller.ts')
-  if (await fs.pathExists(healthPath)) {
-    let content = await fs.readFile(healthPath, 'utf8')
-    content = content.replace(
-      /\.execute\(sql`SELECT 1`\)/,
-      '.run(sql`SELECT 1`)',
+    await removeDependencies(serverPkgPath, ['postgres', '@types/pg'])
+    await addDependencies(serverPkgPath, { 'better-sqlite3': '^11.8.1' })
+    await addDependencies(
+      serverPkgPath,
+      { '@types/better-sqlite3': '^7.6.12' },
+      true,
     )
-    await fs.writeFile(healthPath, content, 'utf8')
   }
 
-  // 9. Update packages/db/src/seed.ts
+  // 8. Update packages/db/src/seed.ts
   const seedPath = path.join(dbPkgDir, 'src/seed.ts')
   if (await fs.pathExists(seedPath)) {
     const sqliteSeed = `import { drizzle } from 'drizzle-orm/better-sqlite3'
@@ -472,38 +420,9 @@ await seed()
 `
     await fs.writeFile(seedPath, sqliteSeed, 'utf8')
   }
-
-  // 10. Update packages/env/src/server.ts
-  const envServerPath = path.join(envPkgDir, 'src/server.ts')
-  if (await fs.pathExists(envServerPath)) {
-    let content = await fs.readFile(envServerPath, 'utf8')
-    content = content.replace(
-      /\.default\('postgresql:\/\/[^']+'\)/,
-      ".default('./sqlite.db')",
-    )
-    await fs.writeFile(envServerPath, content, 'utf8')
-  }
-
-  // 11. Update .env files
-  const envFiles = [
-    path.join(targetDir, '.env'),
-    path.join(targetDir, '.env.example'),
-    path.join(serverDir, '.env'),
-    path.join(serverDir, '.env.example'),
-  ]
-  for (const envFile of envFiles) {
-    if (await fs.pathExists(envFile)) {
-      let content = await fs.readFile(envFile, 'utf8')
-      content = content.replace(
-        /DATABASE_URL=[^\n]+/,
-        'DATABASE_URL=./sqlite.db',
-      )
-      await fs.writeFile(envFile, content, 'utf8')
-    }
-  }
 }
 
-async function applyStandaloneNoDb(targetDir: string, auth: string) {
+async function applyStandaloneNoDb(targetDir: string) {
   // 1. Remove database directory, drizzle config, and posts module
   const dbDir = path.join(targetDir, 'src/database')
   const drizzleConfig = path.join(targetDir, 'drizzle.config.ts')
@@ -515,87 +434,25 @@ async function applyStandaloneNoDb(targetDir: string, auth: string) {
   // 2. Clean package.json
   const pkgPath = path.join(targetDir, 'package.json')
   if (await fs.pathExists(pkgPath)) {
-    const pkg = await fs.readJson(pkgPath)
-    delete pkg.dependencies['drizzle-orm']
-    delete pkg.dependencies['postgres']
-    delete pkg.devDependencies['drizzle-kit']
-    delete pkg.devDependencies['@types/pg']
-    if (pkg.scripts) {
-      delete pkg.scripts['db:generate']
-      delete pkg.scripts['db:migrate']
-      delete pkg.scripts['db:push']
-      delete pkg.scripts['db:studio']
-      delete pkg.scripts['db:seed']
-    }
-    await fs.writeJson(pkgPath, pkg, { spaces: 2 })
-  }
-
-  // 3. Update app.module.ts
-  const appModulePath = path.join(targetDir, 'src/app.module.ts')
-  if (await fs.pathExists(appModulePath)) {
-    let content = await fs.readFile(appModulePath, 'utf8')
-    content = content.replace(
-      /import \{ DatabaseModule \} from '\.\/database\/database\.module'\n?/,
-      '',
-    )
-    content = content.replace(
-      /import \{ PostsModule \} from '\.\/posts\/posts\.module'\n?/,
-      '',
-    )
-    content = content.replace(/DatabaseModule,\s*/, '')
-    content = content.replace(/PostsModule,\s*/, '')
-    await fs.writeFile(appModulePath, content, 'utf8')
-  }
-
-  // 4. Update health.controller.ts
-  await cleanHealthController(
-    path.join(targetDir, 'src/health/health.controller.ts'),
-    auth,
-  )
-
-  // 5. Update test/app.e2e-spec.ts
-  const e2ePath = path.join(targetDir, 'test/app.e2e-spec.ts')
-  if (await fs.pathExists(e2ePath)) {
-    let content = await fs.readFile(e2ePath, 'utf8')
-    content = content.replace(
-      /import \{ DatabaseService \} from '@\/database\/database\.service'\n?/,
-      '',
-    )
-    content = content.replace(/DatabaseService,\s*/, '')
-    await fs.writeFile(e2ePath, content, 'utf8')
-  }
-
-  // 6. Clean env.ts and .env
-  const envPath = path.join(targetDir, 'src/config/env.ts')
-  if (await fs.pathExists(envPath)) {
-    let content = await fs.readFile(envPath, 'utf8')
-    content = content.replace(
-      /\s+DATABASE_URL:[^\n]+\n[^\n]+default\([^\n]+\),/,
-      '',
-    )
-    content = content.replace(/\s+DATABASE_MAX_CONNECTIONS:[^\n]+,/, '')
-    await fs.writeFile(envPath, content, 'utf8')
-  }
-
-  const envFiles = [
-    path.join(targetDir, '.env'),
-    path.join(targetDir, '.env.example'),
-  ]
-  for (const envFile of envFiles) {
-    if (await fs.pathExists(envFile)) {
-      let content = await fs.readFile(envFile, 'utf8')
-      content = content.replace(/DATABASE_URL=[^\n]*\n?/, '')
-      content = content.replace(/DATABASE_MAX_CONNECTIONS=[^\n]*\n?/, '')
-      await fs.writeFile(envFile, content, 'utf8')
-    }
+    await updatePackageJson(pkgPath, (pkg) => {
+      delete pkg.dependencies['drizzle-orm']
+      delete pkg.dependencies['postgres']
+      delete pkg.devDependencies['drizzle-kit']
+      delete pkg.devDependencies['@types/pg']
+      if (pkg.scripts) {
+        delete pkg.scripts['db:generate']
+        delete pkg.scripts['db:migrate']
+        delete pkg.scripts['db:push']
+        delete pkg.scripts['db:studio']
+        delete pkg.scripts['db:seed']
+      }
+    })
   }
 }
 
-async function applyMonorepoNoDb(targetDir: string, auth: string) {
+async function applyMonorepoNoDb(targetDir: string) {
   const dbPkgDir = path.join(targetDir, 'packages/db')
   const serverDir = path.join(targetDir, 'apps/server')
-  const envPkgDir = path.join(targetDir, 'packages/env')
-  const webDir = path.join(targetDir, 'apps/web')
   const authPkgDir = path.join(targetDir, 'packages/auth')
 
   // 1. Remove packages/db entirely
@@ -603,155 +460,26 @@ async function applyMonorepoNoDb(targetDir: string, auth: string) {
     await fs.remove(dbPkgDir)
   }
 
-  // 2. Remove @repo/db from apps/server/package.json
+  // 2. Clean apps/server package.json
   const serverPkgPath = path.join(serverDir, 'package.json')
   if (await fs.pathExists(serverPkgPath)) {
-    const pkg = await fs.readJson(serverPkgPath)
-    delete pkg.dependencies['@repo/db']
-    delete pkg.dependencies['drizzle-orm']
-    delete pkg.dependencies['postgres']
-    await fs.writeJson(serverPkgPath, pkg, { spaces: 2 })
+    await removeDependencies(serverPkgPath, [
+      '@repo/db',
+      'drizzle-orm',
+      'postgres',
+      '@types/pg',
+    ])
   }
 
-  // 3. Remove @repo/db from apps/web/package.json if exists
-  const webPkgPath = path.join(webDir, 'package.json')
-  if (await fs.pathExists(webPkgPath)) {
-    const pkg = await fs.readJson(webPkgPath)
-    if (pkg.dependencies && pkg.dependencies['@repo/db']) {
-      delete pkg.dependencies['@repo/db']
-      await fs.writeJson(webPkgPath, pkg, { spaces: 2 })
-    }
-  }
-
-  // 4. Remove @repo/db from packages/auth/package.json if exists
+  // 3. Clean packages/auth package.json if auth exists
   const authPkgPath = path.join(authPkgDir, 'package.json')
   if (await fs.pathExists(authPkgPath)) {
-    const pkg = await fs.readJson(authPkgPath)
-    if (pkg.dependencies && pkg.dependencies['@repo/db']) {
-      delete pkg.dependencies['@repo/db']
-      await fs.writeJson(authPkgPath, pkg, { spaces: 2 })
-    }
+    await removeDependencies(authPkgPath, ['@repo/db', 'drizzle-orm'])
   }
 
-  // 5. Remove database directory and posts module from apps/server
+  // 4. Remove database directory and posts module from apps/server
   const serverDbDir = path.join(serverDir, 'src/database')
   const serverPostsDir = path.join(serverDir, 'src/posts')
   if (await fs.pathExists(serverDbDir)) await fs.remove(serverDbDir)
   if (await fs.pathExists(serverPostsDir)) await fs.remove(serverPostsDir)
-
-  // 6. Update apps/server/src/app.module.ts
-  const appModulePath = path.join(serverDir, 'src/app.module.ts')
-  if (await fs.pathExists(appModulePath)) {
-    let content = await fs.readFile(appModulePath, 'utf8')
-    content = content.replace(
-      /import \{ DatabaseModule \} from '\.\/database\/database\.module'\n?/,
-      '',
-    )
-    content = content.replace(
-      /import \{ PostsModule \} from '\.\/posts\/posts\.module'\n?/,
-      '',
-    )
-    content = content.replace(/DatabaseModule,\s*/, '')
-    content = content.replace(/PostsModule,\s*/, '')
-    await fs.writeFile(appModulePath, content, 'utf8')
-  }
-
-  // 7. Update health.controller.ts
-  await cleanHealthController(
-    path.join(serverDir, 'src/health/health.controller.ts'),
-    auth,
-  )
-
-  // 8. Update apps/server/test/app.e2e-spec.ts
-  const e2ePath = path.join(serverDir, 'test/app.e2e-spec.ts')
-  if (await fs.pathExists(e2ePath)) {
-    let content = await fs.readFile(e2ePath, 'utf8')
-    content = content.replace(
-      /import \{ DatabaseService \} from '@\/database\/database\.service'\n?/,
-      '',
-    )
-    content = content.replace(/DatabaseService,\s*/, '')
-    await fs.writeFile(e2ePath, content, 'utf8')
-  }
-
-  // 9. Clean packages/env/src/server.ts
-  const envServerPath = path.join(envPkgDir, 'src/server.ts')
-  if (await fs.pathExists(envServerPath)) {
-    let content = await fs.readFile(envServerPath, 'utf8')
-    content = content.replace(
-      /\s+DATABASE_URL:[^\n]+\n[^\n]+default\([^\n]+\),/,
-      '',
-    )
-    content = content.replace(/\s+DATABASE_MAX_CONNECTIONS:[^\n]+,/, '')
-    await fs.writeFile(envServerPath, content, 'utf8')
-  }
-
-  // 10. Clean .env files
-  const envFiles = [
-    path.join(targetDir, '.env'),
-    path.join(targetDir, '.env.example'),
-    path.join(serverDir, '.env'),
-    path.join(serverDir, '.env.example'),
-  ]
-  for (const envFile of envFiles) {
-    if (await fs.pathExists(envFile)) {
-      let content = await fs.readFile(envFile, 'utf8')
-      content = content.replace(/DATABASE_URL=[^\n]*\n?/, '')
-      content = content.replace(/DATABASE_MAX_CONNECTIONS=[^\n]*\n?/, '')
-      await fs.writeFile(envFile, content, 'utf8')
-    }
-  }
-}
-
-async function cleanHealthController(healthPath: string, auth: string) {
-  if (!(await fs.pathExists(healthPath))) return
-
-  let content = await fs.readFile(healthPath, 'utf8')
-  // Remove DatabaseHealthIndicator import
-  content = content.replace(/DatabaseHealthIndicator,\s*/, '')
-  content = content.replace(
-    /import \{ DatabaseHealthIndicator \} from '\.\/indicators\/database\.health'\n?/,
-    '',
-  )
-
-  // Remove indicators directory if exists
-  const indicatorsDir = path.join(path.dirname(healthPath), 'indicators')
-  if (await fs.pathExists(indicatorsDir)) {
-    await fs.remove(indicatorsDir)
-  }
-
-  // If no auth, clean controller to simple health check
-  if (auth === 'none') {
-    content = `import { Controller, Get } from '@nestjs/common'
-import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger'
-import { HealthCheck, HealthCheckService } from '@nestjs/terminus'
-
-@ApiTags('Health')
-@Controller('health')
-export class HealthController {
-  constructor(private readonly health: HealthCheckService) {}
-
-  @Get()
-  @HealthCheck()
-  @ApiOperation({ summary: 'System health check' })
-  @ApiResponse({ status: 200, description: 'The Health Check is successful' })
-  @ApiResponse({ status: 503, description: 'The Health Check is not successful' })
-  check() {
-    return this.health.check([])
-  }
-}
-`
-  } else {
-    // Keep auth indicator only
-    content = content.replace(
-      /\s*private readonly dbIndicator: DatabaseHealthIndicator,\n?/,
-      '',
-    )
-    content = content.replace(
-      /\s*\(\) => this\.dbIndicator\.isHealthy\('database'\),\n?/,
-      '',
-    )
-  }
-
-  await fs.writeFile(healthPath, content, 'utf8')
 }

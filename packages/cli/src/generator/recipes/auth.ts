@@ -1,6 +1,7 @@
 import path from 'path'
 import fs from 'fs-extra'
 import type { ProjectConfig, Recipe } from '../types'
+import { removeDependencies } from '../transforms/package-json'
 
 export const authRecipe: Recipe = {
   id: 'auth',
@@ -28,31 +29,16 @@ async function applyStandaloneNoAuth(targetDir: string) {
   // 2. Clean package.json
   const pkgPath = path.join(targetDir, 'package.json')
   if (await fs.pathExists(pkgPath)) {
-    const pkg = await fs.readJson(pkgPath)
-    delete pkg.dependencies['better-auth']
-    delete pkg.dependencies['@thallesp/nestjs-better-auth']
-    await fs.writeJson(pkgPath, pkg, { spaces: 2 })
+    await removeDependencies(pkgPath, [
+      'better-auth',
+      '@thallesp/nestjs-better-auth',
+    ])
   }
 
-  // 3. Remove AuthModule from app.module.ts
-  const appModulePath = path.join(targetDir, 'src/app.module.ts')
-  if (await fs.pathExists(appModulePath)) {
-    let content = await fs.readFile(appModulePath, 'utf8')
-    content = content.replace(
-      /import \{ AuthModule \} from '\.\/auth\/auth\.module'\n?/,
-      '',
-    )
-    content = content.replace(/AuthModule,\s*/, '')
-    await fs.writeFile(appModulePath, content, 'utf8')
-  }
-
-  // 4. Update app.controller.ts and spec
+  // 3. Update app.controller.ts and spec
   await cleanAppController(targetDir)
 
-  // 5. Update health.controller.ts
-  await cleanHealthAuth(path.join(targetDir, 'src/health/health.controller.ts'))
-
-  // 6. Update posts controller & service if posts exists
+  // 4. Update posts controller & service if posts exists
   await cleanPostsController(
     path.join(targetDir, 'src/posts/posts.controller.ts'),
     false,
@@ -62,7 +48,7 @@ async function applyStandaloneNoAuth(targetDir: string) {
     false,
   )
 
-  // 7. Clean database auth schema
+  // 5. Clean database auth schema
   const authSchemaPath = path.join(
     targetDir,
     'src/database/schema/auth.schema.ts',
@@ -99,7 +85,7 @@ async function applyStandaloneNoAuth(targetDir: string) {
     await fs.writeFile(postsSchemaPath, content, 'utf8')
   }
 
-  // 8. Clean seed.ts
+  // 6. Clean seed.ts
   const seedPath = path.join(targetDir, 'src/database/seed.ts')
   if (await fs.pathExists(seedPath)) {
     let content = await fs.readFile(seedPath, 'utf8')
@@ -113,31 +99,6 @@ async function applyStandaloneNoAuth(targetDir: string) {
     )
     await fs.writeFile(seedPath, content, 'utf8')
   }
-
-  // 9. Clean env variables
-  const envPath = path.join(targetDir, 'src/config/env.ts')
-  if (await fs.pathExists(envPath)) {
-    let content = await fs.readFile(envPath, 'utf8')
-    content = content.replace(
-      /\s+BETTER_AUTH_SECRET:[^\n]+\n[^\n]+default\([^\n]+\),/,
-      '',
-    )
-    content = content.replace(/\s+BETTER_AUTH_URL:[^\n]+,/, '')
-    await fs.writeFile(envPath, content, 'utf8')
-  }
-
-  const envFiles = [
-    path.join(targetDir, '.env'),
-    path.join(targetDir, '.env.example'),
-  ]
-  for (const envFile of envFiles) {
-    if (await fs.pathExists(envFile)) {
-      let content = await fs.readFile(envFile, 'utf8')
-      content = content.replace(/BETTER_AUTH_SECRET=[^\n]*\n?/, '')
-      content = content.replace(/BETTER_AUTH_URL=[^\n]*\n?/, '')
-      await fs.writeFile(envFile, content, 'utf8')
-    }
-  }
 }
 
 async function applyMonorepoNoAuth(targetDir: string) {
@@ -145,32 +106,26 @@ async function applyMonorepoNoAuth(targetDir: string) {
   const serverDir = path.join(targetDir, 'apps/server')
   const webDir = path.join(targetDir, 'apps/web')
   const dbPkgDir = path.join(targetDir, 'packages/db')
-  const envPkgDir = path.join(targetDir, 'packages/env')
 
   // 1. Remove packages/auth entirely
   if (await fs.pathExists(authPkgDir)) {
     await fs.remove(authPkgDir)
   }
 
-  // 2. Remove @repo/auth from apps/server/package.json
+  // 2. Remove auth dependencies from apps/server/package.json
   const serverPkgPath = path.join(serverDir, 'package.json')
   if (await fs.pathExists(serverPkgPath)) {
-    const pkg = await fs.readJson(serverPkgPath)
-    delete pkg.dependencies['@repo/auth']
-    delete pkg.dependencies['better-auth']
-    delete pkg.dependencies['@thallesp/nestjs-better-auth']
-    await fs.writeJson(serverPkgPath, pkg, { spaces: 2 })
+    await removeDependencies(serverPkgPath, [
+      '@repo/auth',
+      'better-auth',
+      '@thallesp/nestjs-better-auth',
+    ])
   }
 
-  // 3. Remove @repo/auth from apps/web/package.json
+  // 3. Remove auth dependencies from apps/web/package.json
   const webPkgPath = path.join(webDir, 'package.json')
   if (await fs.pathExists(webPkgPath)) {
-    const pkg = await fs.readJson(webPkgPath)
-    if (pkg.dependencies) {
-      delete pkg.dependencies['@repo/auth']
-      delete pkg.dependencies['better-auth']
-    }
-    await fs.writeJson(webPkgPath, pkg, { spaces: 2 })
+    await removeDependencies(webPkgPath, ['@repo/auth', 'better-auth'])
   }
 
   const authClientPath = path.join(webDir, 'src/lib/auth-client.ts')
@@ -184,19 +139,7 @@ async function applyMonorepoNoAuth(targetDir: string) {
     await fs.remove(serverAuthDir)
   }
 
-  const appModulePath = path.join(serverDir, 'src/app.module.ts')
-  if (await fs.pathExists(appModulePath)) {
-    let content = await fs.readFile(appModulePath, 'utf8')
-    content = content.replace(
-      /import \{ AuthModule \} from '\.\/auth\/auth\.module'\n?/,
-      '',
-    )
-    content = content.replace(/AuthModule,\s*/, '')
-    await fs.writeFile(appModulePath, content, 'utf8')
-  }
-
   await cleanAppController(serverDir)
-  await cleanHealthAuth(path.join(serverDir, 'src/health/health.controller.ts'))
 
   // 5. Update posts controller & service in apps/server
   await cleanPostsController(
@@ -251,34 +194,6 @@ async function applyMonorepoNoAuth(targetDir: string) {
       "userId: 'seed_author'",
     )
     await fs.writeFile(dbSeedPath, content, 'utf8')
-  }
-
-  // 7. Update packages/env/src/server.ts
-  const envServerPath = path.join(envPkgDir, 'src/server.ts')
-  if (await fs.pathExists(envServerPath)) {
-    let content = await fs.readFile(envServerPath, 'utf8')
-    content = content.replace(
-      /\s+BETTER_AUTH_SECRET:[^\n]+\n[^\n]+default\([^\n]+\),/,
-      '',
-    )
-    content = content.replace(/\s+BETTER_AUTH_URL:[^\n]+,/, '')
-    await fs.writeFile(envServerPath, content, 'utf8')
-  }
-
-  // 8. Clean .env files
-  const envFiles = [
-    path.join(targetDir, '.env'),
-    path.join(targetDir, '.env.example'),
-    path.join(serverDir, '.env'),
-    path.join(serverDir, '.env.example'),
-  ]
-  for (const envFile of envFiles) {
-    if (await fs.pathExists(envFile)) {
-      let content = await fs.readFile(envFile, 'utf8')
-      content = content.replace(/BETTER_AUTH_SECRET=[^\n]*\n?/, '')
-      content = content.replace(/BETTER_AUTH_URL=[^\n]*\n?/, '')
-      await fs.writeFile(envFile, content, 'utf8')
-    }
   }
 }
 
@@ -346,18 +261,6 @@ describe('AppController', () => {
 })
 `
     await fs.writeFile(appControllerSpecPath, cleanSpec, 'utf8')
-  }
-}
-
-async function cleanHealthAuth(healthControllerPath: string) {
-  if (await fs.pathExists(healthControllerPath)) {
-    let content = await fs.readFile(healthControllerPath, 'utf8')
-    content = content.replace(
-      /import \{ AllowAnonymous \} from '@thallesp\/nestjs-better-auth'\n?/,
-      '',
-    )
-    content = content.replace(/@AllowAnonymous\(\)\n?\s*/g, '')
-    await fs.writeFile(healthControllerPath, content, 'utf8')
   }
 }
 
@@ -447,76 +350,76 @@ async function cleanPostsService(
   isMonorepo: boolean,
 ) {
   if (await fs.pathExists(postsServicePath)) {
-    const dbImport = isMonorepo
-      ? "import { posts } from '@repo/db'"
-      : "import { posts } from '@/database/schema'"
     const dtoImport = isMonorepo
-      ? "import type { CreatePostDto, UpdatePostDto } from '@repo/contracts'"
+      ? `import type { CreatePostDto, UpdatePostDto } from '@repo/contracts'`
       : `import type { CreatePostDto } from './dto/create-post.dto'
 import type { UpdatePostDto } from './dto/update-post.dto'`
 
-    const cleanService = `import {
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common'
-import { desc, eq } from 'drizzle-orm'
+    const cleanService = `import { Injectable, Logger, NotFoundException } from '@nestjs/common'
+import { eq } from 'drizzle-orm'
 import { DatabaseService } from '@/database/database.service'
-${dbImport}
+import { posts, type Post } from '@/database/schema'
 ${dtoImport}
 
 @Injectable()
 export class PostsService {
+  private readonly logger = new Logger(PostsService.name)
+
   constructor(private readonly database: DatabaseService) {}
 
-  async create(userId: string, data: CreatePostDto) {
-    const [newPost] = await this.database.db
+  async create(userId: string, data: CreatePostDto): Promise<Post> {
+    this.logger.log(\`Creating post for user: \${userId}\`)
+    const [result] = await this.database.db
       .insert(posts)
       .values({
         title: data.title,
-        content: data.content,
+        content: data.content ?? null,
         userId,
       })
       .returning()
-
-    return newPost
+    return result
   }
 
-  async findAll(limit = 20, offset = 0) {
+  async findAll(
+    limit: number = 20,
+    offset: number = 0,
+  ): Promise<{ data: Post[]; meta: { total: number; limit: number; offset: number } }> {
     const items = await this.database.db.query.posts.findMany({
       limit,
       offset,
-      orderBy: [desc(posts.createdAt)],
+      orderBy: (posts, { desc }) => [desc(posts.createdAt)],
     })
 
     return {
       data: items,
       meta: {
+        total: items.length,
         limit,
         offset,
-        count: items.length,
       },
     }
   }
 
-  async findById(id: string) {
-    const post = await this.database.db.query.posts.findFirst({
+  async findById(id: string): Promise<Post> {
+    const result = await this.database.db.query.posts.findFirst({
       where: eq(posts.id, id),
     })
 
-    if (!post) {
+    if (!result) {
       throw new NotFoundException(\`Post with ID "\${id}" not found\`)
     }
 
-    return post
+    return result
   }
 
-  async update(id: string, userId: string, data: UpdatePostDto) {
-    await this.findById(id)
+  async update(id: string, userId: string, data: UpdatePostDto): Promise<Post> {
+    const existing = await this.findById(id)
 
     const [updated] = await this.database.db
       .update(posts)
       .set({
-        ...data,
+        title: data.title ?? existing.title,
+        content: data.content !== undefined ? data.content : existing.content,
         updatedAt: new Date(),
       })
       .where(eq(posts.id, id))
@@ -525,14 +428,9 @@ export class PostsService {
     return updated
   }
 
-  async delete(id: string, userId: string) {
+  async delete(id: string, userId: string): Promise<void> {
     await this.findById(id)
-
-    await this.database.db
-      .delete(posts)
-      .where(eq(posts.id, id))
-
-    return { success: true }
+    await this.database.db.delete(posts).where(eq(posts.id, id))
   }
 }
 `
