@@ -217,6 +217,7 @@ export async function saveProjectMeta(
     ...currentData,
     ...meta,
   }
+  updatedData.version = updatedData.version || '0.4.0'
   // Exclude absolute paths from persisted file
   delete updatedData.rootPath
   delete updatedData.serverPath

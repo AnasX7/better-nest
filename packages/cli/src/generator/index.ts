@@ -61,7 +61,7 @@ export async function executeGenerator(config: ProjectConfig): Promise<void> {
 
   // 5. Persist better-nest.json project manifest
   await saveProjectMeta(config.targetDir, {
-    version: '0.3.0',
+    version: '0.4.0',
     arch: config.arch,
     http: config.http,
     db: config.db,

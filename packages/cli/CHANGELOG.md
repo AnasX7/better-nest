@@ -1,5 +1,25 @@
 # create-better-nest
 
+## 0.4.0
+
+### Minor Changes
+
+- **CLI Developer Companion & `bn` Shorthand Workflow**:
+  - Registered `bn` shorthand binary alongside `better-nest` and `create-better-nest` in `package.json` `bin` field.
+  - **`bn add <addon>`**: Dynamically install and configure addons into existing projects (`bullmq`, `cache`, `storage`, `docker`, `mcp`, `husky`) with automatic dependency installation, module generation, and `app.module.ts` wiring.
+  - **`bn g resource <name>` (Next-Gen Nest Schematic)**: Scaffolds complete enterprise CRUD resources replacing legacy Nest schematics:
+    - Generates Drizzle table (`pgTable` / `sqliteTable`) or Mongoose `@Schema()` decorator model, auto re-exported in the database schema index.
+    - Generates Zod / Standard Schema DTOs or class-validator DTOs with Swagger/Scalar OpenAPI decorators.
+    - Generates NestJS Service with typed CRUD and database/model dependency injection.
+    - Generates NestJS Controller with `@ApiTags`, `@ApiOperation`, and REST endpoints.
+    - Generates NestJS Module automatically wired into `AppModule`.
+    - Generates `@repo/contracts` router contract for end-to-end oRPC type safety across fullstack monorepos.
+    - Generates ready-to-run **Vitest** test specs (`*.service.spec.ts`).
+  - Granular schematics: `bn g controller <name>`, `bn g service <name>`, and `bn g module <name>`.
+  - **Project Locking & Introspection (`better-nest.json`)**:
+    - Automatically persists project stack metadata upon scaffolding.
+    - Supports upward directory traversal and heuristic introspection from `package.json` if `better-nest.json` is missing.
+
 ## 0.3.0
 
 ### Minor Changes
@@ -16,11 +36,6 @@
   - Production multi-stage Dockerfile serving static assets via `nginx:alpine` on port 3000:80.
 - **Vite 8 & Ecosystem Alignment**:
   - Upgraded all Vite scaffolds to Vite 8 (`^8.2.2`), `@vitejs/plugin-react` (`^6.1.1`), `@tanstack/react-router` (`^1.170.33`), and `@tanstack/router-plugin` (`^1.168.36`).
-- **CLI Developer Companion & 'bn' Shorthand Workflow**:
-  - Registered `bn` shorthand binary alongside `better-nest` and `create-better-nest`.
-  - **`bn add <addon>`**: Dynamically install and configure addons into existing projects (`bullmq`, `cache`, `storage`, `docker`, `mcp`, `husky`).
-  - **`bn g resource <name>` (Next-Gen Nest Schematic)**: Scaffolds complete enterprise CRUD resources with Drizzle/Mongoose schema models, Zod / Standard Schema DTOs, Service with DI, Controller with Swagger/Scalar decorators, `@repo/contracts` integration for monorepos, and Vitest test specs.
-  - Granular schematics: `bn g controller <name>`, `bn g service <name>`, and `bn g module <name>`.
 
 ## 0.2.0
 
