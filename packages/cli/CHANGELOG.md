@@ -16,6 +16,11 @@
   - Production multi-stage Dockerfile serving static assets via `nginx:alpine` on port 3000:80.
 - **Vite 8 & Ecosystem Alignment**:
   - Upgraded all Vite scaffolds to Vite 8 (`^8.2.2`), `@vitejs/plugin-react` (`^6.1.1`), `@tanstack/react-router` (`^1.170.33`), and `@tanstack/router-plugin` (`^1.168.36`).
+- **CLI Developer Companion & 'bn' Shorthand Workflow**:
+  - Registered `bn` shorthand binary alongside `better-nest` and `create-better-nest`.
+  - **`bn add <addon>`**: Dynamically install and configure addons into existing projects (`bullmq`, `cache`, `storage`, `docker`, `mcp`, `husky`).
+  - **`bn g resource <name>` (Next-Gen Nest Schematic)**: Scaffolds complete enterprise CRUD resources with Drizzle/Mongoose schema models, Zod / Standard Schema DTOs, Service with DI, Controller with Swagger/Scalar decorators, `@repo/contracts` integration for monorepos, and Vitest test specs.
+  - Granular schematics: `bn g controller <name>`, `bn g service <name>`, and `bn g module <name>`.
 
 ## 0.2.0
 

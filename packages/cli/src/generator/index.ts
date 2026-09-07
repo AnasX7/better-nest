@@ -1,3 +1,4 @@
+import { saveProjectMeta } from '../project'
 import { httpRecipe } from './recipes/http'
 import { databaseRecipe } from './recipes/database'
 import { authRecipe } from './recipes/auth'
@@ -56,6 +57,22 @@ export async function executeGenerator(config: ProjectConfig): Promise<void> {
     auth: config.auth,
     git: config.git,
     selectedAddons: config.addons,
+  })
+
+  // 5. Persist better-nest.json project manifest
+  await saveProjectMeta(config.targetDir, {
+    version: '0.3.0',
+    arch: config.arch,
+    http: config.http,
+    db: config.db,
+    orm: config.orm,
+    validation: config.validation,
+    api: config.api,
+    auth: config.auth,
+    docs: config.docs,
+    frontend: config.frontend,
+    pm: config.pm,
+    addons: config.addons,
   })
 }
 

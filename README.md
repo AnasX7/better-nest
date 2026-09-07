@@ -30,7 +30,7 @@ npx create-better-nest@latest
 | **Validation**        | **Zod** (Standard Schema pipe) or **class-validator** (classic NestJS `ValidationPipe`)                                     |
 | **Auth**              | **Better Auth** with native Drizzle or MongoDB adapters                                                                     |
 | **HTTP Layer**        | **Fastify** (high performance default) or **Express**                                                                       |
-| **Frontend**          | **Next.js 16 App Router** (with Tailwind CSS v4 & shadcn/ui), **TanStack Start**, or pure backend                           |
+| **Frontend**          | **Next.js 16 App Router** (with Tailwind CSS v4 & shadcn/ui), **TanStack Start**, **TanStack Router SPA**, or pure backend  |
 | **Addons**            | **BullMQ & Redis**, **Cache Manager**, **Cloud Storage (S3/R2/MinIO)**, **Docker Compose**, **Husky**, and **AI Agent MCP** |
 | **Tooling**           | **Oxlint** & **Oxfmt** (Rust-based ultra-fast linter & formatter) + **Vitest** + **Rspack**                                 |
 
@@ -42,6 +42,63 @@ npx create-better-nest@latest
 - **`templates/`**: Production base templates:
   - `api`: Standalone NestJS v12 + Fastify + Drizzle ORM + Better Auth + Scalar + Pino.
   - `fullstack-monorepo`: Turborepo with NestJS server + Next.js 16 App Router + oRPC contracts + shadcn/ui.
+
+---
+
+## 🛠️ Ongoing Developer Workflow (`better-nest` / `bn`)
+
+`better-nest` is more than an initial scaffolding generator—it is an ongoing developer companion throughout your project's lifecycle. You can invoke commands with `better-nest` or the shorthand **`bn`**.
+
+### 1. Dynamic Addon Installation (`bn add <addon>`)
+
+Install and configure modules into an existing project at any time:
+
+```bash
+# Add BullMQ background queues & Redis
+bn add bullmq
+
+# Add S3 / MinIO Cloud Storage
+bn add storage
+
+# Add Cache Manager
+bn add cache
+
+# Add Docker multi-stage build & Docker Compose
+bn add docker
+```
+
+The CLI automatically installs required dependencies using your detected package manager (`bun`, `pnpm`, or `npm`), generates boilerplate modules, registers them in `app.module.ts`, and updates `better-nest.json`.
+
+---
+
+### 2. Next-Gen Enterprise Schematics (`bn g resource <name>`)
+
+Generate full-stack, production-grade resources tailored to your exact architecture:
+
+```bash
+# Generate a complete CRUD resource
+bn g resource product
+# Or using shorthand alias:
+bn g res product
+```
+
+Unlike default Nest schematics, `better-nest g resource` automatically creates:
+
+- **Database Schema**: Drizzle table (`pgTable` / `sqliteTable`) or Mongoose schema with `@Schema()` and `@Prop()`.
+- **Validation DTOs**: Zod / Standard Schema schemas (`create-*.dto.ts`, `update-*.dto.ts`) or class-validator DTOs based on project configuration.
+- **Service with DI**: Injects database connection or model with CRUD logic.
+- **Controller**: Decorated with `@ApiTags`, `@ApiOperation`, and OpenAPI specs.
+- **Module**: Declarative NestJS module automatically wired into `AppModule`.
+- **Shared Router Contract**: In Turborepo monorepos, exports router contract in `@repo/contracts` for end-to-end oRPC type safety.
+- **Vitest Unit Specs**: Ready-to-run test suite using Vitest.
+
+Granular schematics are also supported:
+
+```bash
+bn g controller <name>   # Generates controller
+bn g service <name>      # Generates service + Vitest spec
+bn g module <name>       # Generates module and registers in AppModule
+```
 
 ---
 
@@ -122,7 +179,7 @@ bun create better-nest@latest my-app \
 
 ## 🚀 Release Process
 
-1. Bump version in [packages/cli/package.json](file:///Users/anas/Code/Personal/better-nest/packages/cli/package.json):
+1. Bump version in `packages/cli/package.json`:
    ```bash
    cd packages/cli
    npm version minor

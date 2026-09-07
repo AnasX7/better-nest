@@ -34,7 +34,8 @@
   "main": "./dist/index.cjs",
   "bin": {
     "better-nest": "./dist/index.cjs",
-    "create-better-nest": "./dist/index.cjs"
+    "create-better-nest": "./dist/index.cjs",
+    "bn": "./dist/index.cjs"
   },
   "files": [
     "dist",

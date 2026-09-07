@@ -87,6 +87,63 @@ bun create better-nest@latest my-api \
 
 ---
 
+## 🛠️ Ongoing Developer Workflow (`better-nest` / `bn`)
+
+`better-nest` is more than an initial scaffolding generator—it is an ongoing developer companion throughout your project's lifecycle. You can invoke commands with `better-nest` or the shorthand **`bn`**.
+
+### 1. Dynamic Addon Installation (`bn add <addon>`)
+
+Install and configure modules into an existing project at any time:
+
+```bash
+# Add BullMQ background queues & Redis
+bn add bullmq
+
+# Add S3 / MinIO Cloud Storage
+bn add storage
+
+# Add Cache Manager
+bn add cache
+
+# Add Docker multi-stage build & Docker Compose
+bn add docker
+```
+
+The CLI automatically installs required dependencies using your detected package manager (`bun`, `pnpm`, or `npm`), generates boilerplate modules, registers them in `app.module.ts`, and updates `better-nest.json`.
+
+---
+
+### 2. Next-Gen Enterprise Schematics (`bn g resource <name>`)
+
+Generate full-stack, production-grade resources tailored to your exact architecture:
+
+```bash
+# Generate a complete CRUD resource
+bn g resource product
+# Or using shorthand alias:
+bn g res product
+```
+
+Unlike default Nest schematics, `better-nest g resource` automatically creates:
+
+- **Database Schema**: Drizzle table (`pgTable` / `sqliteTable`) or Mongoose schema with `@Schema()` and `@Prop()`.
+- **Validation DTOs**: Zod / Standard Schema schemas (`create-*.dto.ts`, `update-*.dto.ts`) or class-validator DTOs based on project configuration.
+- **Service with DI**: Injects database connection or model with CRUD logic.
+- **Controller**: Decorated with `@ApiTags`, `@ApiOperation`, and OpenAPI specs.
+- **Module**: Declarative NestJS module automatically wired into `AppModule`.
+- **Shared Router Contract**: In Turborepo monorepos, exports router contract in `@repo/contracts` for end-to-end oRPC type safety.
+- **Vitest Unit Specs**: Ready-to-run test suite using Vitest.
+
+Granular schematics are also supported:
+
+```bash
+bn g controller <name>   # Generates controller
+bn g service <name>      # Generates service + Vitest spec
+bn g module <name>       # Generates module and registers in AppModule
+```
+
+---
+
 ## 📖 CLI Flag Reference
 
 | Flag                       | Values                                              | Description                                                          | Default               |
@@ -177,18 +234,3 @@ We welcome contributions!
    ```bash
    bun run --filter create-better-nest cli
    ```
-
----
-
-## ❤️ Acknowledgements & Inspiration
-
-`create-better-nest` is inspired by:
-
-- [**create-better-t-stack**](https://github.com/AmanVarshney01/create-better-t-stack) by [Aman Varshney](https://github.com/AmanVarshney01): For pioneering the modern modular stack builder pattern and addons architecture.
-- [**create-t3-app**](https://create.t3.gg/): For popularizing end-to-end type safety and minimalist stack composition.
-
----
-
-## 📄 License
-
-MIT © Anas

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { handleAddCommand } from './commands/add'
+import { handleGenerateCommand } from './commands/generate'
 import {
   intro,
   outro,
@@ -40,12 +42,30 @@ import {
 } from './generator'
 
 async function main() {
+  const firstArg = process.argv[2]
+  if (firstArg === 'add') {
+    await handleAddCommand(process.argv[3])
+    return
+  }
+  if (firstArg === 'g' || firstArg === 'generate') {
+    await handleGenerateCommand(process.argv[3], process.argv[4])
+    return
+  }
+  if (firstArg === 'new') {
+    process.argv.splice(2, 1)
+  }
+
   printBanner()
 
   program
     .name('better-nest')
     .description(
-      'Scaffold production-ready, type-safe NestJS applications and fullstack monorepos',
+      'Better-Nest CLI (bn) - Scaffold and develop production-grade NestJS applications\n\n' +
+        'Commands & Developer Workflows:\n' +
+        '  bn [projectName]               Scaffold a new Better-Nest project (default)\n' +
+        '  bn new [projectName]           Scaffold a new Better-Nest project\n' +
+        '  bn add <addon>                 Install & configure an addon (bullmq, cache, storage, docker, mcp, husky)\n' +
+        '  bn g <resource|co|s|mo> <name> Generate enterprise schematics (resource, controller, service, module)',
     )
     .argument('[projectName]', 'Name of the project')
     .option('--arch <architecture>', 'Architecture type (standalone, monorepo)')
@@ -616,3 +636,8 @@ main().catch((err) => {
   console.error(err)
   process.exit(1)
 })
+
+export { handleAddCommand } from './commands/add'
+export { handleGenerateCommand, generateResource } from './commands/generate'
+export * from './project'
+export * from './utils/naming'
