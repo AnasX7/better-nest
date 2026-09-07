@@ -453,10 +453,14 @@ async function applyStandaloneNoDb(targetDir: string) {
   const pkgPath = path.join(targetDir, 'package.json')
   if (await fs.pathExists(pkgPath)) {
     await updatePackageJson(pkgPath, (pkg) => {
-      delete pkg.dependencies['drizzle-orm']
-      delete pkg.dependencies['postgres']
-      delete pkg.devDependencies['drizzle-kit']
-      delete pkg.devDependencies['@types/pg']
+      if (pkg.dependencies) {
+        delete pkg.dependencies['drizzle-orm']
+        delete pkg.dependencies['postgres']
+      }
+      if (pkg.devDependencies) {
+        delete pkg.devDependencies['drizzle-kit']
+        delete pkg.devDependencies['@types/pg']
+      }
       if (pkg.scripts) {
         delete pkg.scripts['db:generate']
         delete pkg.scripts['db:migrate']
@@ -817,12 +821,16 @@ async function applyStandaloneMongo(targetDir: string, config: ProjectConfig) {
   const pkgPath = path.join(targetDir, 'package.json')
   if (await fs.pathExists(pkgPath)) {
     await updatePackageJson(pkgPath, (pkg) => {
-      delete pkg.dependencies['drizzle-orm']
-      delete pkg.dependencies['postgres']
-      delete pkg.dependencies['better-sqlite3']
-      delete pkg.devDependencies['drizzle-kit']
-      delete pkg.devDependencies['@types/pg']
-      delete pkg.devDependencies['@types/better-sqlite3']
+      if (pkg.dependencies) {
+        delete pkg.dependencies['drizzle-orm']
+        delete pkg.dependencies['postgres']
+        delete pkg.dependencies['better-sqlite3']
+      }
+      if (pkg.devDependencies) {
+        delete pkg.devDependencies['drizzle-kit']
+        delete pkg.devDependencies['@types/pg']
+        delete pkg.devDependencies['@types/better-sqlite3']
+      }
       if (pkg.scripts) {
         delete pkg.scripts['db:generate']
         delete pkg.scripts['db:migrate']
@@ -1010,12 +1018,16 @@ async function applyMonorepoMongo(targetDir: string, config: ProjectConfig) {
   const dbPkgPath = path.join(dbPkgDir, 'package.json')
   if (await fs.pathExists(dbPkgPath)) {
     await updatePackageJson(dbPkgPath, (pkg) => {
-      delete pkg.dependencies['drizzle-orm']
-      delete pkg.dependencies['postgres']
-      delete pkg.dependencies['better-sqlite3']
-      delete pkg.devDependencies['drizzle-kit']
-      delete pkg.devDependencies['@types/pg']
-      delete pkg.devDependencies['@types/better-sqlite3']
+      if (pkg.dependencies) {
+        delete pkg.dependencies['drizzle-orm']
+        delete pkg.dependencies['postgres']
+        delete pkg.dependencies['better-sqlite3']
+      }
+      if (pkg.devDependencies) {
+        delete pkg.devDependencies['drizzle-kit']
+        delete pkg.devDependencies['@types/pg']
+        delete pkg.devDependencies['@types/better-sqlite3']
+      }
       if (pkg.scripts) {
         delete pkg.scripts['db:generate']
         delete pkg.scripts['db:migrate']
