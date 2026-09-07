@@ -123,6 +123,18 @@ export const verification = sqliteTable(
   (table) => [index('verification_identifier_idx').on(table.identifier)],
 )
 
+export const jwks = sqliteTable('jwks', {
+  id: text('id').primaryKey(),
+  publicKey: text('public_key').notNull(),
+  privateKey: text('private_key').notNull(),
+  createdAt: integer('created_at', { mode: 'timestamp' })
+    .notNull()
+    .$defaultFn(() => new Date()),
+  expiresAt: integer('expires_at', { mode: 'timestamp' }),
+  alg: text('alg'),
+  crv: text('crv'),
+})
+
 export const userRelations = relations(user, ({ many }) => ({
   sessions: many(session),
   accounts: many(account),
@@ -932,7 +944,20 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
   },
-  plugins: [bearer(), admin(), jwt()],
+  session: {
+    cookieCache: {
+      enabled: true,
+      maxAge: 5 * 60,
+      strategy: 'jwt',
+    },
+  },
+  plugins: [
+    bearer(),
+    admin(),
+    jwt({
+      sessionCookieCache: true,
+    }),
+  ],
 })
 `
       await fs.writeFile(authPath, mongoAuth, 'utf8')
@@ -1194,7 +1219,20 @@ export function createAuth() {
     emailAndPassword: {
       enabled: true,
     },
-    plugins: [bearer(), admin(), jwt()],
+    session: {
+      cookieCache: {
+        enabled: true,
+        maxAge: 5 * 60,
+        strategy: 'jwt',
+      },
+    },
+    plugins: [
+      bearer(),
+      admin(),
+      jwt({
+        sessionCookieCache: true,
+      }),
+    ],
   })
 }
 

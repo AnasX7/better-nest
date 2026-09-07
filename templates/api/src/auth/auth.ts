@@ -20,7 +20,20 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
   },
-  plugins: [bearer(), admin(), jwt()],
+  session: {
+    cookieCache: {
+      enabled: true,
+      maxAge: 5 * 60, // 5 minutes stateless cache (zero DB queries on repeated requests)
+      strategy: 'jwt',
+    },
+  },
+  plugins: [
+    bearer(),
+    admin(),
+    jwt({
+      sessionCookieCache: true,
+    }),
+  ],
   advanced: {
     crossSubDomainCookies: {
       enabled: env.NODE_ENV === 'production' && Boolean(env.COOKIE_DOMAIN),
