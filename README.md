@@ -1,4 +1,4 @@
-# Better Nest (Source Repository)
+# Better Nest
 
 [![npm version](https://badge.fury.io/js/create-better-nest.svg)](https://www.npmjs.com/package/create-better-nest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -189,6 +189,39 @@ bun create better-nest@latest my-app \
 
 ---
 
+## 🤝 Contributing
+
+Contributions are warmly welcomed! Whether you are reporting a bug, proposing an improvement, updating documentation, or submitting code, your help is appreciated.
+
+### Guidelines
+
+1. **Fork and clone** the repository:
+   ```bash
+   git clone https://github.com/AnasX7/better-nest.git
+   cd better-nest
+   ```
+2. **Install dependencies**:
+   ```bash
+   bun install
+   ```
+3. **Create a branch** for your feature or fix:
+   ```bash
+   git checkout -b feat/my-feature
+   ```
+4. **Ensure all checks pass** before submitting:
+   ```bash
+   bun run check
+   bunx tsc -b --noEmit
+   bun run test
+   ```
+5. **Commit your changes** following [Conventional Commits](https://www.conventionalcommits.org/):
+   ```bash
+   git commit -m "feat: add support for new feature"
+   ```
+6. **Open a Pull Request** against the `main` branch.
+
+---
+
 ## 🚀 Release Process
 
 1. Bump version in `packages/cli/package.json`:
@@ -222,4 +255,4 @@ bun create better-nest@latest my-app \
 
 ## 📄 License
 
-MIT © Anas
+This project is licensed under the [MIT License](LICENSE).
