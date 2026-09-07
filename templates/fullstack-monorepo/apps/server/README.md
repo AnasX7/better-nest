@@ -8,7 +8,7 @@ A modern, high-performance **NestJS v12** template powered by **Fastify**, **Dri
 
 - **🚀 Engine & Bundler**: [NestJS v12](https://nestjs.com) with `@nestjs/platform-fastify`, compiled with [@rspack/core](https://rspack.dev) (~40ms builds) and native ESM.
 - **🗄️ Database & ORM**: [Drizzle ORM](https://orm.drizzle.team) + PostgreSQL (`postgres.js` client with connection pooling, migrations, and modular schema).
-- **🔐 Authentication**: [Better Auth](https://better-auth.com) + `@thallesp/nestjs-better-auth` with Drizzle adapter, `admin()` and `bearer()` plugins, and typed `AuthService`.
+- **🔐 Authentication**: [Better Auth](https://better-auth.com) + `@thallesp/nestjs-better-auth` with Drizzle adapter, `admin()`, `bearer()`, and `jwt()` plugins, and typed `AuthService`.
 - **🪵 High-Performance Logging**: [Pino](https://getpino.io) + `nestjs-pino` with pretty-printed development logs and JSON streaming in production.
 - **🛡️ Security**: `@fastify/helmet` (HTTP headers), `@nestjs/throttler` (Rate limiting), and `@fastify/compress` (Gzip/Deflate).
 - **📦 Validation**: Native NestJS v12 `StandardSchemaValidationPipe` with **Zod** DTOs (zero reflection overhead).
@@ -106,7 +106,7 @@ src/
 │   ├── decorators/
 │   │   ├── bypass-transform.decorator.ts
 │   │   └── response-message.decorator.ts
-│   ├── filters/
+├── filters/
 │   │   └── http-exception.filter.ts
 │   ├── interceptors/
 │   │   └── transform.interceptor.ts
@@ -157,6 +157,19 @@ export class ExampleController {
   }
 }
 ```
+
+### Dual-World Auth: Sessions & Bearer JWT
+
+Better Auth in `better-nest` gives you both worlds without needing separate authentication architectures:
+
+- **Mobile & External Clients (React Native, Flutter, Swift, Postman, cURL)**:
+  - Send `Authorization: Bearer <token>` in the HTTP header. The Better Auth `bearer()` plugin intercepts and validates the token automatically for all `@Session()` protected routes.
+- **Stateless JWT Verification & JWKS**:
+  - The `jwt()` plugin exposes standard RFC-compliant endpoints:
+    - `GET /api/auth/token`: Returns a signed JWT for the active session.
+    - `GET /api/auth/jwks`: Exposes public JSON Web Key Sets for stateless cryptographic verification in microservices or API gateways.
+- **Web Browsers**:
+  - Automatically manages secure HTTP-only cookies with CSRF protection.
 
 ---
 

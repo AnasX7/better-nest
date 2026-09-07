@@ -1,5 +1,5 @@
 import { betterAuth } from 'better-auth'
-import { admin, bearer } from 'better-auth/plugins'
+import { admin, bearer, jwt } from 'better-auth/plugins'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
@@ -20,7 +20,7 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
   },
-  plugins: [bearer(), admin()],
+  plugins: [bearer(), admin(), jwt()],
   advanced: {
     crossSubDomainCookies: {
       enabled: env.NODE_ENV === 'production' && Boolean(env.COOKIE_DOMAIN),
@@ -38,7 +38,4 @@ export const auth = betterAuth({
   trustedOrigins: env.TRUSTED_ORIGINS.split(',')
     .map((o) => o.trim())
     .filter(Boolean),
-  hooks: {},
 })
-
-export type Auth = typeof auth

@@ -919,6 +919,7 @@ export class DatabaseModule {}
     if (await fs.pathExists(authPath)) {
       const mongoAuth = `import { betterAuth } from 'better-auth'
 import { mongodbAdapter } from 'better-auth/adapters/mongodb'
+import { admin, bearer, jwt } from 'better-auth/plugins'
 import { MongoClient } from 'mongodb'
 
 const client = new MongoClient(
@@ -931,6 +932,7 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
   },
+  plugins: [bearer(), admin(), jwt()],
 })
 `
       await fs.writeFile(authPath, mongoAuth, 'utf8')
@@ -1174,19 +1176,30 @@ export class DatabaseModule {}
     if (await fs.pathExists(authIndexPath)) {
       const mongoAuth = `import { betterAuth } from 'better-auth'
 import { mongodbAdapter } from 'better-auth/adapters/mongodb'
+import { admin, bearer, jwt } from 'better-auth/plugins'
 import { MongoClient } from 'mongodb'
+import { env } from '@repo/env/server'
 
 const client = new MongoClient(
   process.env.DATABASE_URL || 'mongodb://localhost:27017/better_nest',
 )
 const db = client.db()
 
-export const auth = betterAuth({
-  database: mongodbAdapter(db),
-  emailAndPassword: {
-    enabled: true,
-  },
-})
+export function createAuth() {
+  return betterAuth({
+    database: mongodbAdapter(db),
+    secret: env.BETTER_AUTH_SECRET,
+    baseURL: env.BETTER_AUTH_URL,
+    trustedOrigins: env.TRUSTED_ORIGINS?.split(',') || ['http://localhost:3000'],
+    emailAndPassword: {
+      enabled: true,
+    },
+    plugins: [bearer(), admin(), jwt()],
+  })
+}
+
+export const auth = createAuth()
+export type Auth = typeof auth
 `
       await fs.writeFile(authIndexPath, mongoAuth, 'utf8')
     }

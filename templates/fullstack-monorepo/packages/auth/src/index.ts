@@ -3,7 +3,7 @@ import * as schema from '@repo/db/schema'
 import { env } from '@repo/env/server'
 import { betterAuth } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { admin, bearer } from 'better-auth/plugins'
+import { admin, bearer, jwt } from 'better-auth/plugins'
 
 export function createAuth() {
   return betterAuth({
@@ -17,7 +17,7 @@ export function createAuth() {
     emailAndPassword: {
       enabled: true,
     },
-    plugins: [bearer(), admin()],
+    plugins: [bearer(), admin(), jwt()],
     advanced: {
       crossSubDomainCookies: {
         enabled: !!env.COOKIE_DOMAIN,
