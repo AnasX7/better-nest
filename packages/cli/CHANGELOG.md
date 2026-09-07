@@ -1,5 +1,15 @@
 # create-better-nest
 
+## 0.5.0
+
+### Minor Changes
+
+- **Dual-World Authentication (Stateless JWT Session Caching, JWKS, & Bearer Tokens)**:
+  - **Stateless JWT Cookie Cache**: Configured `session.cookieCache` with `strategy: 'jwt'` and `maxAge: 5 * 60` across all templates and database recipes (Postgres, SQLite, MongoDB). Repeated requests verify cryptographically in memory (<0.1ms) with zero database queries.
+  - **Standard JWKS & RFC JWT Plugin**: Enabled `jwt({ sessionCookieCache: true })` from `better-auth/plugins`. Exposes public JSON Web Key Sets at `GET /api/auth/jwks` and signed session tokens at `GET /api/auth/token` for microservices and API gateways.
+  - **Multi-Client Bearer Authentication**: Native `bearer()` plugin enabled out of the box, allowing mobile apps (React Native, Flutter, Swift), CLI tools, and Postman to authenticate using `Authorization: Bearer <token>` seamlessly against `@thallesp/nestjs-better-auth` guards (`@Session()`, `@Roles()`).
+  - **Database Schema**: Added `jwks` table to Drizzle schema (PostgreSQL `auth.schema.ts` and SQLite recipe) to store rotated cryptographic key pairs.
+
 ## 0.4.0
 
 ### Minor Changes

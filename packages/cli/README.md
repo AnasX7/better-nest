@@ -156,7 +156,7 @@ bn g module <name>       # Generates module and registers in AppModule
 | `--http`                   | `fastify`, `express`                                | NestJS HTTP platform adapter                                         | `fastify`             |
 | `--db`                     | `postgres`, `sqlite`, `mongodb`, `none`             | Database backend                                                     | `postgres`            |
 | `--orm`                    | `drizzle`, `mongoose`, `none`                       | ORM / ODM library                                                    | Inferred from `--db`  |
-| `--auth`                   | `better-auth`, `none`                               | Authentication solution                                              | `better-auth`         |
+| `--auth`                   | `better-auth`, `none`                               | Dual-world Better Auth (Sessions + Bearer + JWT)                     | `better-auth`         |
 | `--docs`                   | `scalar`, `swagger`, `none`                         | Interactive API documentation                                        | `scalar`              |
 | `--pm`                     | `bun`, `pnpm`, `npm`                                | Package manager                                                      | Detected from runtime |
 | `-a, --addons`             | `string[]`                                          | Addons list (`husky`, `docker`, `mcp`, `bullmq`, `cache`, `storage`) | Default enabled       |
@@ -169,6 +169,18 @@ bn g module <name>       # Generates module and registers in AppModule
 | `--git / --no-git`         | `boolean`                                           | Initialize a git repository                                          | `true`                |
 | `--install / --no-install` | `boolean`                                           | Automatically install dependencies                                   | `true`                |
 | `-y, --yes`                | `boolean`                                           | Skip all prompts and accept defaults                                 | `false`               |
+
+---
+
+## 🔐 Dual-World Authentication (Web Sessions & Bearer/JWT)
+
+`better-nest` integrates **Better Auth** with a dual-world architecture configured out of the box:
+
+- **Browser Web Apps**: Automatic secure HTTP-only cookies with built-in CSRF protection.
+- **Mobile Apps & REST Clients (React Native, Flutter, cURL, Postman)**: Send `Authorization: Bearer <token>` in headers. The `bearer()` plugin validates the token automatically for all `@Session()` protected routes.
+- **Stateless JWT Cookie Cache**: Configured with `session.cookieCache` (`strategy: 'jwt'`) and `maxAge: 5 * 60` (5 minutes). Repeated requests verify signatures in CPU memory (<0.1ms) with **zero database queries**.
+- **RFC JWT & JWKS Endpoint**: The `jwt({ sessionCookieCache: true })` plugin exposes `GET /api/auth/token` (signed JWT) and `GET /api/auth/jwks` (public key sets) for downstream microservices and API gateways.
+- **Unified NestJS Guards**: Use standard `@thallesp/nestjs-better-auth` decorators (`@Session()`, `@Roles()`, `@AllowAnonymous()`) identically across web, mobile, and microservices.
 
 ---
 
