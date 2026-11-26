@@ -1,0 +1,21 @@
+{
+  "build": {
+    "Nest CLI and official agent skills": "https://docs.nestjs.com/first-steps",
+    "Zod": "https://zod.dev"
+  },
+  "fastify": {
+    "Nest Fastify integration": "https://docs.nestjs.com/techniques/performance",
+    "Fastify": "https://fastify.dev/docs/latest/"
+  },
+  "postgres-drizzle": {
+    "Drizzle with PostgreSQL": "https://orm.drizzle.team/docs/get-started/postgresql-new",
+    "Drizzle migrations": "https://orm.drizzle.team/docs/migrations"
+  },
+  "better-auth": {
+    "Nest integration": "https://better-auth.com/docs/integrations/nestjs",
+    "Drizzle adapter": "https://better-auth.com/docs/adapters/drizzle",
+    "Agent resource directory": "https://better-auth.com/docs/ai-resources",
+    "Official skills": "https://github.com/better-auth/skills",
+    "Documentation MCP": "https://mcp.better-auth.com/mcp"
+  }
+}

@@ -39,6 +39,7 @@
   },
   "files": [
     "dist",
+    "agent",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

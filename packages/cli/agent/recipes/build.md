@@ -1,0 +1,9 @@
+## Generate from official releases
+
+Read the adjacent better-nest.json. Use its confirmed choices throughout. Work inside the project directory. On a retry, inspect existing files and the lockfile before resuming a partially completed project.
+
+Resolve current stable releases using the official npm package metadata. Inspect the Node engines of the generator and runtime, and peer ranges of Nest core, platform adapter, ORM tooling and selected auth integration. Use the docs for the versions actually selected. Record versions, source links, and any compatibility fallback in the build summary. If a peer or engine range conflicts, name both constraints, select the newest mutually compatible stable releases, and retry strict resolution. Ask before changing a confirmed stack choice. Keep strict peer and engine checks enabled throughout.
+
+Use the official Nest CLI. Inspect its version-specific help. Generate into the current empty directory with npm, TypeScript, explicit noninteractive options, and deferred dependency installation. Respect the Git choice. Use Nest's official agent skills offered by the generator when available. Skip unrelated services. Copy the confirmed better-nest.json into the scaffold. Wire the chosen libraries and Zod request validation.
+
+When install is false, write the application, config and migration files, report checks pending and finish. Otherwise resolve and install with npm --strict-peer-deps --engine-strict, retain package-lock.json, and verify. Supply production build and db:migrate npm scripts and a compiled entry point at dist/main.js. Make the app listen on PORT and expose GET /health returning 200. Use environment variables for database and auth configuration and document local startup. Report the start command and actual check results, including anything blocked.

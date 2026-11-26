@@ -20,6 +20,22 @@ npx create-better-nest@latest
 
 ---
 
+## Agent-first v2 preview
+
+From a checkout of this branch, install the workspace dependencies and build the CLI:
+
+```bash
+bun install --frozen-lockfile
+bun run build
+node packages/cli/dist/index.cjs preview my-api
+```
+
+Choose Better Auth or no authentication, then choose Codex CLI or a manual handoff. The first recipe builds a standalone NestJS REST API with Fastify, Zod, PostgreSQL, Drizzle and npm. The wizard saves confirmed choices, instructions, official resources and a verifier beside the empty project directory in `.better-nest-my-api/`. Open the project with your agent and point it at the printed `BUILD.md` to resume. Codex receives the Better Auth documentation MCP for this session when authentication is selected.
+
+For a scripted handoff, use `bn preview my-api --auth better-auth --agent manual --yes` with the built CLI on your PATH. Use `--no-git` to skip Git initialization or `--no-install` to leave install and runtime checks pending. Explicit `--agent codex` requires an installed, signed-in Codex CLI.
+
+Run `bn verify` from the generated project or use the Node verifier included in the handoff. Verification requires Node and npm compatible with the selected releases, plus local Docker. It runs a clean install and production build, migrates a disposable PostgreSQL database, starts the application, and tests database health. With Better Auth selected it also checks anonymous access, signup, signin and session identity.
+
 ## ✨ What's Inside
 
 | Domain                | Highlights                                                                                                                  |
