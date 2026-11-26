@@ -69,46 +69,55 @@ export async function preview(args: string[]) {
   const options = cli.opts()
   if (!options.yes && !process.stdin.isTTY)
     throw new Error('Use --yes for noninteractive generation.')
-  const projectName =
-    cli.args[0] ??
-    (options.yes
-      ? 'my-nest-app'
-      : answer(
-          await text({
-            message: 'Project name',
-            defaultValue: 'my-nest-app',
-            validate: (v) => validateName(v ?? ''),
-          }),
-        ))
-  const nameError = validateName(projectName)
-  if (nameError) throw new Error(nameError)
-  let auth, agent
+  let projectName: string = cli.args[0] ?? 'my-nest-app'
+  let auth: string = options.auth ?? 'better-auth'
+  let agent: string = options.agent ?? (options.yes ? 'manual' : 'codex')
   for (;;) {
-    auth =
-      options.auth ??
-      (options.yes
-        ? 'better-auth'
-        : answer(
-            await select({ message: 'Authentication', options: authOptions }),
-          ))
-    agent =
-      options.agent ??
-      (options.yes
-        ? 'manual'
-        : answer(
-            await select({ message: 'Build with', options: agentOptions }),
-          ))
+    if (!options.yes && !cli.args[0])
+      projectName = answer(
+        await text({
+          message: 'Project name',
+          defaultValue: projectName,
+          initialValue: projectName,
+          validate: (value) => validateName(value ?? ''),
+        }),
+      )
+    const nameError = validateName(projectName)
+    if (nameError) throw new Error(nameError)
+    if (!options.yes && !options.auth)
+      auth = answer(
+        await select({
+          message: 'Authentication',
+          options: authOptions,
+          initialValue: auth,
+        }),
+      )
+    if (!options.yes && !options.agent)
+      agent = answer(
+        await select({
+          message: 'Build with',
+          options: agentOptions,
+          initialValue: agent,
+        }),
+      )
     if (options.yes) break
     note(
       [
         projectName,
-        'Standalone NestJS · Fastify · REST · Zod · PostgreSQL + Drizzle · npm',
+        [
+          stack.arch,
+          stack.http,
+          stack.api === 'none' ? 'REST' : stack.api,
+          stack.validation,
+          stack.db + ' + ' + stack.orm,
+          stack.pm,
+        ].join(' · '),
         `Auth: ${auth} · Agent: ${agent} · Git: ${options.git} · Install: ${options.install}`,
       ].join('\n'),
       'Review your choices',
     )
     const actions = [{ value: 'build', label: 'Build project' }]
-    if (!options.auth || !options.agent)
+    if (!cli.args[0] || !options.auth || !options.agent)
       actions.push({ value: 'edit', label: 'Edit choices' })
     actions.push({ value: 'cancel', label: 'Cancel' })
     const action = answer(
@@ -128,7 +137,7 @@ export async function preview(args: string[]) {
   }
   const target = path.resolve(projectName)
   const handoff = path.resolve(`.better-nest-${projectName}`)
-  const recipes = ['build', 'fastify', 'postgres-drizzle']
+  const recipes = ['build', stack.http, stack.db + '-' + stack.orm]
   if (auth === 'better-auth') recipes.push('better-auth')
   const instructions = await Promise.all(
     recipes.map((id) =>
@@ -189,13 +198,7 @@ export async function preview(args: string[]) {
       )
     }
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY)
-    if (!interactive)
-      launchArgs.push(
-        'exec',
-        '--skip-git-repo-check',
-        '--sandbox',
-        'workspace-write',
-      )
+    if (!interactive) launchArgs.push('exec', '--skip-git-repo-check')
     const result = spawnSync('codex', [...launchArgs, prompt], {
       cwd: target,
       stdio: [interactive ? 'inherit' : 'ignore', 'inherit', 'inherit'],

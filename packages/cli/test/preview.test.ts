@@ -127,3 +127,25 @@ console.log(JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }))
     path.join(root, '.better-nest-demo', 'BUILD.md'),
   )
 })
+
+it('rejects a generated manifest that drops the confirmed auth choice', async () => {
+  const root = await workspace()
+  expect(run(root, 'demo', '--yes').status).toBe(0)
+  const plan = JSON.parse(
+    await readFile(
+      path.join(root, '.better-nest-demo/better-nest.json'),
+      'utf8',
+    ),
+  )
+  const project = path.join(root, 'demo')
+  await writeFile(
+    path.join(project, 'better-nest.json'),
+    JSON.stringify({ ...plan, auth: 'none' }),
+  )
+  const result = spawnSync('bun', [cli, 'verify'], {
+    cwd: project,
+    encoding: 'utf8',
+  })
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('settings differ from the confirmed handoff')
+})

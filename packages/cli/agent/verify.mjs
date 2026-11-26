@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import path from 'node:path'
 import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -32,7 +33,7 @@ async function checkSession(origin) {
       ...options,
     })
   assert.equal((await request('/me')).status, 401, 'anonymous GET /me')
-  const email = 'preview@example.org'
+  const email = `preview-${randomBytes(8).toString('hex')}@example.org`
   const password = randomBytes(24).toString('hex')
   const credentials = { email, password, name: 'Preview user' }
   for (const operation of ['sign-up', 'sign-in']) {
@@ -57,6 +58,7 @@ async function checkSession(origin) {
       )
     }
   }
+  return email
 }
 
 async function verify() {
@@ -75,12 +77,40 @@ async function verify() {
   )
     throw new Error('Unsupported Better Nest preview configuration.')
 
-  const runNpm = (args, env = process.env) =>
-    execFileSync('npm', args, { stdio: 'inherit', env })
+  // The standalone verifier travels alongside the confirmed plan. The CLI can
+  // find the same plan beside a freshly scaffolded project.
+  const manifests = [
+    path.join(import.meta.dirname, 'better-nest.json'),
+    path.resolve(
+      '..',
+      '.better-nest-' + path.basename(process.cwd()),
+      'better-nest.json',
+    ),
+  ]
+  for (const file of new Set(manifests)) {
+    const original = await readFile(file, 'utf8').catch((error) => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (original !== undefined) {
+      const expected = JSON.parse(original)
+      for (const key of Object.keys(expected))
+        assert.deepEqual(
+          config[key],
+          expected[key],
+          `Project settings differ from the confirmed handoff (${key}).`,
+        )
+      break
+    }
+  }
+
+  // npm is a command shim on Windows. Every argument here is a fixed CLI literal.
+  const runNpm = (args, env = process.env, stdio = 'inherit') => {
+    if (process.platform === 'win32')
+      execFileSync('cmd.exe', ['/d', '/c', 'npm', ...args], { env, stdio })
+    else execFileSync('npm', args, { env, stdio })
+  }
   runNpm(['ci', '--strict-peer-deps', '--engine-strict'])
-  execFileSync('npm', ['ls', '--all'], {
-    stdio: ['ignore', 'ignore', 'inherit'],
-  })
+  runNpm(['ls', '--all'], process.env, ['ignore', 'ignore', 'inherit'])
   runNpm(['run', 'build'])
 
   const password = randomBytes(24).toString('hex')
@@ -94,7 +124,6 @@ async function verify() {
   const container = docker([
     'run',
     '--detach',
-    '--rm',
     '--env',
     'POSTGRES_PASSWORD',
     '--publish',
@@ -147,6 +176,19 @@ async function verify() {
       BETTER_AUTH_URL: origin,
     }
     runNpm(['run', 'db:migrate'], env)
+    const tableCount = docker([
+      'exec',
+      container,
+      'psql',
+      '-U',
+      'postgres',
+      '-Atc',
+      "SELECT count(*) FROM pg_tables WHERE schemaname !~ '^pg_' AND schemaname <> 'information_schema'",
+    ])
+    assert.ok(
+      Number(tableCount) > 0,
+      'Migration did not create any application or migration tables',
+    )
     app = spawn('node', ['dist/main.js'], { env, stdio: 'inherit' })
     let startError
     app.on('error', (error) => {
@@ -164,7 +206,31 @@ async function verify() {
         () => false,
       )
     })
-    if (config.auth === 'better-auth') await checkSession(origin)
+    if (config.auth === 'better-auth') {
+      const email = await checkSession(origin)
+      const rows = docker([
+        'exec',
+        container,
+        'pg_dump',
+        '-U',
+        'postgres',
+        '--data-only',
+        'postgres',
+      ])
+      assert.ok(
+        rows.includes(email),
+        'The signed-up account was not persisted in the test database',
+      )
+    }
+    docker(['stop', '--time', '1', container])
+    const offline = await fetch(origin + '/health', {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5000),
+    })
+    assert.ok(
+      offline.status >= 500,
+      `GET /health returned ${offline.status} with PostgreSQL stopped`,
+    )
     console.log(
       'Verified clean install, dependency tree, build, migration and database health' +
         (config.auth === 'better-auth'
