@@ -11,6 +11,7 @@ import {
 import path from 'node:path'
 import { isCancel, note, select, text } from '@clack/prompts'
 import { Command, Option } from 'commander'
+import { scaffoldNest } from './nest-scaffold'
 
 const assets = path.resolve(__dirname, '../agent')
 const stack = {
@@ -128,7 +129,7 @@ export async function preview(args: string[]) {
   }
 
   const config = {
-    recipeVersion: 1,
+    recipeVersion: 2,
     projectName,
     ...stack,
     auth,
@@ -154,9 +155,9 @@ export async function preview(args: string[]) {
   const guide = [
     '# Better Nest build plan',
     `Project directory: ${JSON.stringify(target)}`,
-    `Copy the confirmed settings from ${JSON.stringify(path.join(handoff, 'better-nest.json'))} into the project after running the generator.`,
+    'The official Nest CLI has already created this project and better-nest.json contains the confirmed settings.',
     ...instructions,
-    '## Official resources',
+    '## Framework documentation and integration maintainers',
     references.join('\n'),
     `From the generated project, run bn verify or invoke Node with this verifier file as its argument: ${JSON.stringify(verifyScript)}.`,
   ].join('\n\n')
@@ -175,13 +176,20 @@ export async function preview(args: string[]) {
     })
     if (existing && (!existing.isDirectory() || (await readdir(target)).length))
       throw new Error(`Choose an empty project directory: ${target}`)
-    if (!existing) await mkdir(target)
     await writeFile(
       path.join(handoff, 'better-nest.json'),
       JSON.stringify(config, null, 2) + '\n',
     )
     await copyFile(path.join(assets, 'verify.mjs'), verifyScript)
     await writeFile(path.join(handoff, 'BUILD.md'), guide)
+    const version = await scaffoldNest(
+      handoff,
+      target,
+      projectName,
+      options.git,
+      auth === 'better-auth' ? sources[auth]['Official skills'] : undefined,
+    )
+    console.log(`Scaffolded ${projectName} with @nestjs/cli@${version}.`)
   } catch (error) {
     await rm(handoff, { recursive: true, force: true })
     throw error
@@ -207,6 +215,9 @@ export async function preview(args: string[]) {
       throw new Error(
         'Codex did not finish. Open your agent in the project directory and give it the instructions printed above.',
       )
+    if (options.install) return runVerifier(target)
+    await readFile(path.join(target, 'package-lock.json'))
+    console.log('Dependencies and runtime checks are pending (--no-install).')
   }
 }
 
@@ -216,10 +227,14 @@ export function verify(args: string[]) {
       'Build and smoke-test the current preview project using disposable PostgreSQL',
     )
     .parse(args, { from: 'user' })
+  runVerifier(process.cwd())
+}
+
+function runVerifier(cwd: string) {
   const result = spawnSync(
     process.execPath,
     [path.join(assets, 'verify.mjs')],
-    { stdio: 'inherit' },
+    { cwd, stdio: 'inherit' },
   )
   if (result.error) throw result.error
   process.exitCode = result.status ?? 1

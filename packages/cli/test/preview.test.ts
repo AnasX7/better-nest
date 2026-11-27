@@ -16,6 +16,22 @@ const roots: string[] = []
 
 async function workspace() {
   const root = await mkdtemp(path.join(tmpdir(), 'bn-preview-'))
+  const tools = path.join(root, 'test-tools')
+  await mkdir(tools)
+  await writeFile(
+    path.join(tools, 'npm'),
+    `#!/usr/bin/env node
+const fs = require('node:fs')
+const args = process.argv.slice(2)
+if (args[0] === 'view') console.log('12.0.15')
+else if (args.includes('@nestjs/skills@latest') || args.includes('skills@latest')) process.exit(0)
+else {
+  if (!args.includes('--package=@nestjs/cli@12.0.15') || !args.includes('--skip-install') || args.includes('--skip-tests')) process.exit(2)
+  fs.writeFileSync('package.json', JSON.stringify({ name: args[args.indexOf('new') + 1], scripts: { test: 'vitest run', 'test:e2e': 'vitest run' } }))
+}
+`,
+    { mode: 0o755 },
+  )
   roots.push(root)
   return root
 }
@@ -23,6 +39,10 @@ async function workspace() {
 function run(root: string, ...args: string[]) {
   return spawnSync('bun', [cli, 'preview', ...args], {
     cwd: root,
+    env: {
+      ...process.env,
+      PATH: path.join(root, 'test-tools') + path.delimiter + process.env.PATH,
+    },
     encoding: 'utf8',
   })
 }
@@ -33,11 +53,11 @@ afterEach(async () => {
   )
 })
 
-it('hands an empty project and its confirmed stack to a manual agent', async () => {
+it('hands the official Nest scaffold and confirmed stack to a manual agent', async () => {
   const root = await workspace()
   const result = run(root, 'demo', '--yes', '--agent', 'manual')
   expect(result.status, result.stderr).toBe(0)
-  expect(await readdir(path.join(root, 'demo'))).toEqual([])
+  expect(await readdir(path.join(root, 'demo'))).toContain('package.json')
   const handoff = path.join(root, '.better-nest-demo')
   const config = JSON.parse(
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
@@ -112,12 +132,23 @@ console.log(JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }))
     [cli, 'preview', 'demo', '--agent', 'codex', '--yes'],
     {
       cwd: root,
-      env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH },
+      env: {
+        ...process.env,
+        PATH: [bin, path.join(root, 'test-tools'), process.env.PATH].join(
+          path.delimiter,
+        ),
+      },
       encoding: 'utf8',
     },
   )
-  expect(result.status, result.stderr).toBe(0)
-  const launch = JSON.parse(result.stdout.trim().split('\n').at(-1)!)
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('Missing npm script')
+  const launch = JSON.parse(
+    result.stdout
+      .trim()
+      .split('\n')
+      .find((line) => line.startsWith('{'))!,
+  )
   expect(launch.cwd).toBe(path.join(root, 'demo'))
   expect(launch.args).toContain('exec')
   expect(launch.args).toContain(
@@ -148,4 +179,19 @@ it('rejects a generated manifest that drops the confirmed auth choice', async ()
   })
   expect(result.status).toBe(1)
   expect(result.stderr).toContain('settings differ from the confirmed handoff')
+})
+
+it('preserves an existing empty target and permits a retry after upstream generation fails', async () => {
+  const root = await workspace()
+  const target = path.join(root, 'demo')
+  await mkdir(target)
+  const npm = path.join(root, 'test-tools', 'npm')
+  const working = await readFile(npm, 'utf8')
+  await writeFile(npm, '#!/usr/bin/env node\nprocess.exit(1)\n')
+  expect(run(root, 'demo', '--yes').status).toBe(1)
+  expect(await readdir(target)).toEqual([])
+  expect(await readdir(root)).not.toContain('.better-nest-demo')
+  await writeFile(npm, working)
+  expect(run(root, 'demo', '--yes').status).toBe(0)
+  expect(await readdir(target)).toContain('better-nest.json')
 })

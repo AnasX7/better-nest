@@ -1,8 +1,18 @@
 // Run from a generated project. All database writes go to a fresh local test container.
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
-import { randomBytes } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
+import {
+  appendFile,
+  cp,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { parseEnv } from 'node:util'
 import path from 'node:path'
 import { createServer } from 'node:net'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -70,7 +80,7 @@ async function verify() {
     }),
   )
   if (
-    config.recipeVersion !== 1 ||
+    ![1, 2].includes(config.recipeVersion) ||
     config.pm !== 'npm' ||
     config.db !== 'postgres' ||
     !['better-auth', 'none'].includes(config.auth)
@@ -103,6 +113,90 @@ async function verify() {
     }
   }
 
+  if (config.recipeVersion === 1) return exercise(config)
+
+  // Generator commands may rewrite source and migrations. Exercise a fresh
+  // checkout without using, or modifying, the developer's local credentials.
+  const source = process.cwd()
+  const scratch = await mkdtemp(path.join(tmpdir(), 'bn-verify-'))
+  const checkout = path.join(scratch, 'project')
+  try {
+    await cp(source, checkout, {
+      recursive: true,
+      filter(file) {
+        const name = path.basename(file)
+        return (
+          !['node_modules', '.git', 'dist', 'coverage'].includes(name) &&
+          !name.endsWith('.tsbuildinfo') &&
+          (!name.startsWith('.env') || name === '.env.example')
+        )
+      },
+    })
+    process.chdir(checkout)
+    await exercise(config)
+  } finally {
+    process.chdir(source)
+    await rm(scratch, { recursive: true, force: true })
+  }
+}
+
+async function migrationFiles(dir) {
+  const entries = await readdir(dir, { withFileTypes: true })
+  const files = []
+  for (const entry of entries) {
+    const file = path.join(dir, entry.name)
+    if (entry.isDirectory()) files.push(...(await migrationFiles(file)))
+    else
+      files.push(
+        file +
+          ':' +
+          createHash('sha256')
+            .update(await readFile(file))
+            .digest('hex'),
+      )
+  }
+  return files.sort()
+}
+
+async function exercise(config) {
+  const upstream = config.recipeVersion === 2
+  if (upstream) {
+    const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+    const required = [
+      'build',
+      'lint',
+      'test',
+      'test:e2e',
+      'start:dev',
+      'start:prod',
+      'env:init',
+      'db:generate',
+      'db:migrate',
+    ]
+    if (config.auth === 'better-auth') required.push('auth:generate')
+    for (const script of required)
+      assert.ok(pkg.scripts?.[script], `Missing npm script: ${script}`)
+    const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
+    const selected = [
+      '@nestjs/platform-fastify',
+      'drizzle-orm',
+      'drizzle-kit',
+      'zod',
+    ]
+    if (config.auth === 'better-auth') selected.push('better-auth', 'auth')
+    for (const name of selected)
+      assert.ok(dependencies[name], `Missing selected package: ${name}`)
+    const sample = parseEnv(await readFile('.env.example', 'utf8'))
+    for (const key of [
+      'PORT',
+      'DATABASE_URL',
+      ...(config.auth === 'better-auth'
+        ? ['BETTER_AUTH_URL', 'BETTER_AUTH_SECRET']
+        : []),
+    ])
+      assert.ok(Object.hasOwn(sample, key), `Missing ${key} in .env.example`)
+  }
+
   // npm is a command shim on Windows. Every argument here is a fixed CLI literal.
   const runNpm = (args, env = process.env, stdio = 'inherit') => {
     if (process.platform === 'win32')
@@ -111,7 +205,29 @@ async function verify() {
   }
   runNpm(['ci', '--strict-peer-deps', '--engine-strict'])
   runNpm(['ls', '--all'], process.env, ['ignore', 'ignore', 'inherit'])
-  runNpm(['run', 'build'])
+  if (upstream) {
+    runNpm(['run', 'env:init'])
+    const initial = await readFile('.env', 'utf8')
+    const settings = parseEnv(initial)
+    assert.match(
+      settings.DATABASE_URL ?? '',
+      /^postgres(ql)?:\/\//,
+      'env:init must configure PostgreSQL',
+    )
+    if (config.auth === 'better-auth') {
+      const example = parseEnv(await readFile('.env.example', 'utf8'))
+      assert.ok(
+        settings.BETTER_AUTH_SECRET?.length >= 32 &&
+          settings.BETTER_AUTH_SECRET !== example.BETTER_AUTH_SECRET,
+        'env:init must generate a local auth secret',
+      )
+    }
+    runNpm(['run', 'env:init'])
+    assert.ok(
+      (await readFile('.env', 'utf8')) === initial,
+      'env:init overwrote an existing .env',
+    )
+  } else runNpm(['run', 'build'])
 
   const password = randomBytes(24).toString('hex')
   const pgEnv = { ...process.env, POSTGRES_PASSWORD: password }
@@ -132,7 +248,18 @@ async function verify() {
   ])
   let app
   const cleanup = () => {
-    app?.kill()
+    if (app?.pid && app.exitCode === null && !app.signalCode) {
+      if (!upstream) app.kill()
+      else if (process.platform === 'win32')
+        spawnSync('taskkill', ['/pid', String(app.pid), '/T', '/F'])
+      else {
+        try {
+          process.kill(-app.pid, 'SIGTERM')
+        } catch (error) {
+          if (error.code !== 'ESRCH') throw error
+        }
+      }
+    }
     docker(['rm', '--force', container])
   }
   const interrupt = () => {
@@ -175,7 +302,45 @@ async function verify() {
       BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
       BETTER_AUTH_URL: origin,
     }
-    runNpm(['run', 'db:migrate'], env)
+    let runtime = env
+    if (upstream) {
+      const keys = ['DATABASE_URL', 'PORT']
+      if (config.auth === 'better-auth')
+        keys.push('BETTER_AUTH_SECRET', 'BETTER_AUTH_URL')
+      await appendFile(
+        '.env',
+        '\n' + keys.map((key) => key + '=' + env[key]).join('\n') + '\n',
+      )
+      runtime = { ...process.env, CI: 'true' }
+      for (const key of keys) delete runtime[key]
+      if (config.auth === 'better-auth') {
+        const file = 'src/database/auth.schema.ts'
+        const schema = await readFile(file, 'utf8')
+        // Generate over a valid but changed file in the disposable copy. This
+        // also catches a script that exits zero without regenerating the schema.
+        await writeFile(file, schema + '\n// Better Nest regeneration probe\n')
+        runNpm(['run', 'auth:generate'], runtime)
+        assert.equal(
+          await readFile(file, 'utf8'),
+          schema,
+          'Better Auth regenerated a different schema',
+        )
+      }
+      const before = await migrationFiles('drizzle')
+      runNpm(['run', 'db:generate'], runtime)
+      assert.deepEqual(
+        await migrationFiles('drizzle'),
+        before,
+        'Drizzle Kit generated migration changes',
+      )
+      runNpm(['run', 'lint'], runtime)
+      runNpm(['run', 'build'], runtime)
+    }
+    runNpm(['run', 'db:migrate'], runtime)
+    if (upstream) {
+      runNpm(['test'], runtime)
+      runNpm(['run', 'test:e2e'], runtime)
+    }
     const tableCount = docker([
       'exec',
       container,
@@ -189,7 +354,20 @@ async function verify() {
       Number(tableCount) > 0,
       'Migration did not create any application or migration tables',
     )
-    app = spawn('node', ['dist/main.js'], { env, stdio: 'inherit' })
+    const windows = process.platform === 'win32'
+    app = upstream
+      ? spawn(
+          windows ? 'cmd.exe' : 'npm',
+          windows
+            ? ['/d', '/c', 'npm', 'run', 'start:prod']
+            : ['run', 'start:prod'],
+          {
+            env: runtime,
+            detached: !windows,
+            stdio: 'inherit',
+          },
+        )
+      : spawn('node', ['dist/main.js'], { env, stdio: 'inherit' })
     let startError
     app.on('error', (error) => {
       startError = error

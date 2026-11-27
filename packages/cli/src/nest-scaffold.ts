@@ -1,0 +1,130 @@
+import { execFileSync } from 'node:child_process'
+import {
+  appendFile,
+  mkdtemp,
+  readFile,
+  rename,
+  writeFile,
+} from 'node:fs/promises'
+import path from 'node:path'
+
+/** Stage the upstream starter before publishing anything in the user's directory. */
+export async function scaffoldNest(
+  handoff: string,
+  target: string,
+  projectName: string,
+  git: boolean,
+  authSkills?: string,
+) {
+  const stage = await mkdtemp(path.join(handoff, 'nest-'))
+  const env = {
+    ...process.env,
+    CI: 'true',
+    npm_config_engine_strict: 'true',
+    npm_config_strict_peer_deps: 'true',
+  }
+  const npm = (args: string[], capture: boolean) => {
+    const windows = process.platform === 'win32'
+    return execFileSync(
+      windows ? 'cmd.exe' : 'npm',
+      windows ? ['/d', '/c', 'npm', ...args] : args,
+      {
+        cwd: stage,
+        env,
+        encoding: 'utf8',
+        stdio: ['ignore', capture ? 'pipe' : 'inherit', 'inherit'],
+      },
+    )
+  }
+  const version = npm(['view', '@nestjs/cli@latest', 'version'], true).trim()
+  if (!/^\d+\.\d+\.\d+$/.test(version))
+    throw new Error('Could not resolve a stable Nest CLI release.')
+  const args = [
+    'exec',
+    '--yes',
+    '--package=@nestjs/cli@' + version,
+    '--',
+    'nest',
+    'new',
+    projectName,
+    '--directory',
+    '.',
+    '--package-manager',
+    'npm',
+    '--type',
+    'esm',
+    '--skip-install',
+    '--no-observe',
+    '--no-interactive',
+    '--skip-skills',
+  ]
+  if (!git) args.push('--skip-git')
+  npm(args, false)
+  // The Nest CLI defers skills when --skip-install is used. Install project-local
+  // guidance via the upstream command before the agent starts editing.
+  try {
+    npm(
+      [
+        'exec',
+        '--yes',
+        '--',
+        '@nestjs/skills@latest',
+        'add',
+        '--agent',
+        'agents',
+      ],
+      false,
+    )
+  } catch {
+    console.warn(
+      'Nest skill installation was unavailable. Use the official Nest docs in BUILD.md.',
+    )
+  }
+  if (authSkills) {
+    try {
+      npm(
+        [
+          'exec',
+          '--yes',
+          '--',
+          'skills@latest',
+          'add',
+          authSkills,
+          '--skill',
+          'better-auth-best-practices',
+          'email-and-password-best-practices',
+          '--agent',
+          'codex',
+          '--copy',
+          '--yes',
+        ],
+        false,
+      )
+    } catch {
+      console.warn(
+        'Better Auth skills were unavailable. The official skill pack and docs are linked in BUILD.md.',
+      )
+    }
+  }
+  const pkg = JSON.parse(
+    await readFile(path.join(stage, 'package.json'), 'utf8'),
+  )
+  if (
+    pkg.name !== projectName ||
+    !pkg.scripts?.test ||
+    !pkg.scripts?.['test:e2e']
+  )
+    throw new Error(
+      'The official Nest starter did not produce the expected project and test scripts.',
+    )
+  await appendFile(
+    path.join(stage, '.gitignore'),
+    '\nnode_modules/\ndist/\n.env\n.env.*\n!.env.example\n*.tsbuildinfo\n',
+  )
+  await writeFile(
+    path.join(stage, 'better-nest.json'),
+    await readFile(path.join(handoff, 'better-nest.json')),
+  )
+  await rename(stage, target)
+  return version
+}
