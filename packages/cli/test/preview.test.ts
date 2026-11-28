@@ -63,6 +63,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
+    recipeVersion: 3,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -71,9 +72,12 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     orm: 'drizzle',
     auth: 'better-auth',
   })
-  expect(await readFile(path.join(handoff, 'BUILD.md'), 'utf8')).toContain(
-    'GET /me',
+  const plan = await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
+  expect(plan).toContain('GET /me on AppController')
+  expect(plan).toContain(
+    '--config src/auth/auth.cli.ts --output src/database/schema/auth.schema.ts',
   )
+  expect(await readdir(handoff)).toContain('check-layout.mjs')
   expect(result.stdout).toContain('BUILD.md')
 })
 
@@ -104,6 +108,9 @@ it('omits auth resources for an API without auth and preserves the first handoff
   const dir = path.join(root, '.better-nest-demo')
   const plan = await readFile(path.join(dir, 'BUILD.md'), 'utf8')
   expect(plan).not.toContain('mcp.better-auth.com')
+  expect(plan).not.toContain('--config src/auth/auth.cli.ts')
+  expect(plan).toContain('Authentication is disabled.')
+  expect(plan).toContain('./src/database/schema/*.schema.ts')
   expect(
     JSON.parse(await readFile(path.join(dir, 'better-nest.json'), 'utf8')),
   ).toMatchObject({

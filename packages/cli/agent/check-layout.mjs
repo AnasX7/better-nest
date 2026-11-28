@@ -1,0 +1,105 @@
+// Executed in the generated, built project, using that project's Nest packages.
+import assert from 'node:assert/strict'
+import { readFile, readdir } from 'node:fs/promises'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const projectRequire = createRequire(path.resolve('package.json'))
+projectRequire('reflect-metadata')
+const { MODULE_METADATA, METHOD_METADATA, PATH_METADATA } = projectRequire(
+  '@nestjs/common/constants',
+)
+const { RequestMethod } = projectRequire('@nestjs/common')
+const config = JSON.parse(await readFile('better-nest.json', 'utf8'))
+const withAuth = config.auth === 'better-auth'
+const source = (await readdir('src', { recursive: true })).map((file) =>
+  file.split(path.sep).join('/'),
+)
+const required = [
+  'app.module.ts',
+  'app.controller.ts',
+  'config/env.ts',
+  'database/database.module.ts',
+  'database/database.ts',
+  'database/schema/index.ts',
+  'health/health.module.ts',
+  'health/health.controller.ts',
+]
+if (withAuth)
+  required.push(
+    'auth/auth.module.ts',
+    'auth/auth.ts',
+    'auth/auth.cli.ts',
+    'database/schema/auth.schema.ts',
+  )
+else
+  assert.ok(
+    !source.includes('auth') &&
+      !source.includes('database/schema/auth.schema.ts'),
+    'Unexpected auth feature or schema in an auth-free project',
+  )
+for (const file of required)
+  assert.ok(source.includes(file), 'Missing src/' + file)
+for (const file of source.filter(
+  (file) => file.endsWith('.schema.ts') && !file.startsWith('database/schema/'),
+)) {
+  const code = await readFile(path.join('src', file), 'utf8')
+  assert.doesNotMatch(
+    code,
+    /['"]drizzle-orm(?:\/[^'"]*)?['"]/,
+    'Move the Drizzle schema src/' + file + ' into src/database/schema/',
+  )
+}
+const outputs = await readdir('dist', { recursive: true })
+const entry = outputs.find((file) => path.basename(file) === 'app.module.js')
+assert.ok(entry, 'Could not find the compiled Nest AppModule')
+const compiled = (file) =>
+  import(pathToFileURL(path.resolve('dist', path.dirname(entry), file)).href)
+const { AppModule } = await compiled('app.module.js')
+const { AppController } = await compiled('app.controller.js')
+const { HealthModule } = await compiled('health/health.module.js')
+const imports = Reflect.getMetadata(MODULE_METADATA.IMPORTS, AppModule) ?? []
+const modules = imports.map(
+  (item) => item.forwardRef?.() ?? item.module ?? item,
+)
+assert.ok(modules.includes(HealthModule), 'AppModule must import HealthModule')
+const controllers =
+  Reflect.getMetadata(MODULE_METADATA.CONTROLLERS, AppModule) ?? []
+assert.ok(
+  controllers.includes(AppController),
+  'AppModule must register AppController',
+)
+const handlers = Object.values(
+  Object.getOwnPropertyDescriptors(AppController.prototype),
+)
+const hasMe = handlers.some(
+  ({ value }) =>
+    typeof value === 'function' &&
+    Reflect.getMetadata(METHOD_METADATA, value) === RequestMethod.GET &&
+    [Reflect.getMetadata(PATH_METADATA, value)]
+      .flat()
+      .some(
+        (route) =>
+          typeof route === 'string' && route.replace(/^\/|\/$/g, '') === 'me',
+      ),
+)
+assert.equal(
+  hasMe,
+  withAuth,
+  'GET /me on AppController must match the authentication choice',
+)
+
+if (withAuth) {
+  const { AuthModule } = await compiled('auth/auth.module.js')
+  assert.ok(
+    modules.includes(AuthModule),
+    'AppModule must import the local AuthModule',
+  )
+  const generated = await compiled('database/schema/auth.schema.js')
+  const schema = await compiled('database/schema/index.js')
+  const exports = Object.entries(generated)
+  assert.ok(exports.length, 'The generated auth schema has no exports')
+  for (const [name, value] of exports)
+    assert.equal(schema[name], value, 'Missing auth schema export: ' + name)
+}

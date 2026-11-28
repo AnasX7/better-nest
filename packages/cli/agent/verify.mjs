@@ -80,7 +80,7 @@ async function verify() {
     }),
   )
   if (
-    ![1, 2].includes(config.recipeVersion) ||
+    ![1, 2, 3].includes(config.recipeVersion) ||
     config.pm !== 'npm' ||
     config.db !== 'postgres' ||
     !['better-auth', 'none'].includes(config.auth)
@@ -159,7 +159,7 @@ async function migrationFiles(dir) {
 }
 
 async function exercise(config) {
-  const upstream = config.recipeVersion === 2
+  const upstream = config.recipeVersion >= 2
   if (upstream) {
     const pkg = JSON.parse(await readFile('package.json', 'utf8'))
     const required = [
@@ -186,7 +186,25 @@ async function exercise(config) {
     if (config.auth === 'better-auth') selected.push('better-auth', 'auth')
     for (const name of selected)
       assert.ok(dependencies[name], `Missing selected package: ${name}`)
+    if (config.recipeVersion === 3 && config.auth === 'none') {
+      for (const name of [
+        'auth',
+        'better-auth',
+        '@thallesp/nestjs-better-auth',
+        '@better-auth/drizzle-adapter',
+      ])
+        assert.ok(!dependencies[name], 'Unexpected auth package: ' + name)
+      assert.ok(
+        !pkg.scripts['auth:generate'],
+        'Unexpected auth:generate in an auth-free app',
+      )
+    }
     const sample = parseEnv(await readFile('.env.example', 'utf8'))
+    if (config.recipeVersion === 3 && config.auth === 'none')
+      assert.ok(
+        !Object.keys(sample).some((key) => key.startsWith('BETTER_AUTH_')),
+        'Unexpected auth settings in .env.example',
+      )
     for (const key of [
       'PORT',
       'DATABASE_URL',
@@ -203,6 +221,17 @@ async function exercise(config) {
       execFileSync('cmd.exe', ['/d', '/c', 'npm', ...args], { env, stdio })
     else execFileSync('npm', args, { env, stdio })
   }
+  async function regenerateAuthSchema(file, env) {
+    const schema = await readFile(file, 'utf8')
+    await writeFile(file, schema + '\n// Better Nest regeneration probe\n')
+    runNpm(['run', 'auth:generate'], env)
+    assert.equal(
+      await readFile(file, 'utf8'),
+      schema,
+      'Better Auth regenerated a different schema',
+    )
+  }
+
   runNpm(['ci', '--strict-peer-deps', '--engine-strict'])
   runNpm(['ls', '--all'], process.env, ['ignore', 'ignore', 'inherit'])
   if (upstream) {
@@ -227,6 +256,15 @@ async function exercise(config) {
       (await readFile('.env', 'utf8')) === initial,
       'env:init overwrote an existing .env',
     )
+    if (config.recipeVersion === 3 && config.auth === 'better-auth') {
+      const offline = 'postgresql://unused:unused@127.0.0.1:1/offline'
+      await appendFile('.env', '\nDATABASE_URL=' + offline + '\n')
+      await regenerateAuthSchema('src/database/schema/auth.schema.ts', {
+        ...process.env,
+        DATABASE_URL: offline,
+        CI: 'true',
+      })
+    }
   } else runNpm(['run', 'build'])
 
   const password = randomBytes(24).toString('hex')
@@ -313,18 +351,8 @@ async function exercise(config) {
       )
       runtime = { ...process.env, CI: 'true' }
       for (const key of keys) delete runtime[key]
-      if (config.auth === 'better-auth') {
-        const file = 'src/database/auth.schema.ts'
-        const schema = await readFile(file, 'utf8')
-        // Generate over a valid but changed file in the disposable copy. This
-        // also catches a script that exits zero without regenerating the schema.
-        await writeFile(file, schema + '\n// Better Nest regeneration probe\n')
-        runNpm(['run', 'auth:generate'], runtime)
-        assert.equal(
-          await readFile(file, 'utf8'),
-          schema,
-          'Better Auth regenerated a different schema',
-        )
+      if (config.recipeVersion === 2 && config.auth === 'better-auth') {
+        await regenerateAuthSchema('src/database/auth.schema.ts', runtime)
       }
       const before = await migrationFiles('drizzle')
       runNpm(['run', 'db:generate'], runtime)
@@ -335,6 +363,15 @@ async function exercise(config) {
       )
       runNpm(['run', 'lint'], runtime)
       runNpm(['run', 'build'], runtime)
+      if (config.recipeVersion === 3)
+        execFileSync(
+          'node',
+          [
+            '--env-file=.env',
+            path.join(import.meta.dirname, 'check-layout.mjs'),
+          ],
+          { env: runtime, stdio: 'inherit' },
+        )
     }
     runNpm(['run', 'db:migrate'], runtime)
     if (upstream) {
@@ -384,6 +421,18 @@ async function exercise(config) {
         () => false,
       )
     })
+    if (config.recipeVersion === 3) {
+      const getStatus = async (route) =>
+        (
+          await fetch(origin + route, {
+            redirect: 'manual',
+            signal: AbortSignal.timeout(5000),
+          })
+        ).status
+      assert.equal(await getStatus('/'), 200, 'public GET /')
+      if (config.auth === 'none')
+        assert.equal(await getStatus('/me'), 404, 'auth-free GET /me')
+    }
     if (config.auth === 'better-auth') {
       const email = await checkSession(origin)
       const rows = docker([

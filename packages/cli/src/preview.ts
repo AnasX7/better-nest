@@ -129,7 +129,7 @@ export async function preview(args: string[]) {
   }
 
   const config = {
-    recipeVersion: 2,
+    recipeVersion: 3,
     projectName,
     ...stack,
     auth,
@@ -157,6 +157,11 @@ export async function preview(args: string[]) {
     `Project directory: ${JSON.stringify(target)}`,
     'The official Nest CLI has already created this project and better-nest.json contains the confirmed settings.',
     ...instructions,
+    ...(auth === 'none'
+      ? [
+          'Authentication is disabled. Omit the auth feature, its packages, schema, exports, environment settings and /me route.',
+        ]
+      : []),
     '## Framework documentation and integration maintainers',
     references.join('\n'),
     `From the generated project, run bn verify or invoke Node with this verifier file as its argument: ${JSON.stringify(verifyScript)}.`,
@@ -181,6 +186,10 @@ export async function preview(args: string[]) {
       JSON.stringify(config, null, 2) + '\n',
     )
     await copyFile(path.join(assets, 'verify.mjs'), verifyScript)
+    await copyFile(
+      path.join(assets, 'check-layout.mjs'),
+      path.join(handoff, 'check-layout.mjs'),
+    )
     await writeFile(path.join(handoff, 'BUILD.md'), guide)
     const version = await scaffoldNest(
       handoff,
