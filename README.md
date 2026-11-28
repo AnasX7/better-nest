@@ -36,7 +36,11 @@ New projects keep Drizzle schemas in `src/database/schema/` and migrations in `d
 
 For a scripted handoff, use `bn preview my-api --auth better-auth --agent manual --yes` with the built CLI on your PATH. Use `--no-git` to skip Git initialization or `--no-install` to leave install and runtime checks pending. Explicit `--agent codex` requires an installed, signed-in Codex CLI. Scripted launches use its configured execution permissions. The agent needs project write access and access to the npm registry and official sources. The manual handoff can resume a run blocked by local agent permissions.
 
+After an interruption, run `bn resume my-api` from the original parent directory. It checks the project against its saved choices and reopens Codex in place. Use `bn resume my-api --agent manual` to print the recovery prompt for another agent.
+
 Run `bn verify` from the generated project or use the Node verifier included in the handoff. Verification requires Node and npm compatible with the selected releases, plus local Docker. For new previews it uses an isolated clean copy and a disposable PostgreSQL database. It tests environment-file loading, schema regeneration, migration drift, lint, unit and end-to-end tests, production startup and database health. Automatic Codex builds also run verification on return from the agent. Older preview projects retain their original checks. With Better Auth selected it also checks anonymous access, signup, signin and session identity.
+
+The Preview acceptance workflow installs the npm tarball and exercises interruption after scaffolding and dependency installation. Pull requests use a verified auth-free test fixture. Weekly runs on the default branch and manual dispatches on a trusted ref use Codex for a fresh Better Auth build and both recovery cases. The live job needs the repository Actions secret `OPENAI_API_KEY` and access to the OpenAI API. A missing credential fails the live check. To run the same gate locally on a signed-in Linux runner with Docker and npm registry access, build the CLI and run `bash .github/scripts/preview-check.sh live`.
 
 ## ✨ What's Inside
 

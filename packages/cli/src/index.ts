@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { preview, verify } from './preview'
+import { preview, resume, verify } from './preview'
 import { handleAddCommand } from './commands/add'
 import { handleGenerateCommand } from './commands/generate'
 import {
@@ -45,6 +45,7 @@ import {
 async function main() {
   const firstArg = process.argv[2]
   if (firstArg === 'preview') return preview(process.argv.slice(3))
+  if (firstArg === 'resume') return resume(process.argv.slice(3))
   if (firstArg === 'verify') return verify(process.argv.slice(3))
   if (firstArg === 'add') {
     await handleAddCommand(process.argv[3])
@@ -67,6 +68,7 @@ async function main() {
         'Commands & Developer Workflows:\n' +
         '  bn [projectName]               Scaffold a new Better-Nest project (default)\n' +
         '  bn preview [projectName]        Build with a coding agent (v2 preview)\n' +
+        '  bn resume <projectName>         Continue a saved preview handoff\n' +
         '  bn verify                       Verify a generated preview project\n' +
         '  bn new [projectName]           Scaffold a new Better-Nest project\n' +
         '  bn add <addon>                 Install & configure an addon (bullmq, cache, storage, docker, mcp, husky)\n' +

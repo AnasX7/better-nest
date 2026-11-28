@@ -202,3 +202,24 @@ it('preserves an existing empty target and permits a retry after upstream genera
   expect(run(root, 'demo', '--yes').status).toBe(0)
   expect(await readdir(target)).toContain('better-nest.json')
 })
+
+it('resumes a saved preview manually and rejects conflicting project settings', async () => {
+  const root = await workspace()
+  expect(run(root, 'demo', '--no-install', '--yes').status).toBe(0)
+  const args = [cli, 'resume', 'demo', '--agent', 'manual']
+  const invoke = () => spawnSync('bun', args, { cwd: root, encoding: 'utf8' })
+  const result = invoke()
+  expect(result.status, result.stderr).toBe(0)
+  expect(result.stdout).toContain(
+    path.join(root, '.better-nest-demo', 'BUILD.md'),
+  )
+  expect(result.stdout).toContain('Resume in place')
+  const manifest = path.join(root, 'demo', 'better-nest.json')
+  const settings = JSON.parse(await readFile(manifest, 'utf8'))
+  await writeFile(manifest, JSON.stringify({ ...settings, install: true }))
+  const changed = invoke()
+  expect(changed.status).toBe(1)
+  expect(changed.stderr).toContain(
+    'does not match its saved Better Nest handoff',
+  )
+})

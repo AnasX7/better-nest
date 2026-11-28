@@ -9,6 +9,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { isCancel, note, select, text } from '@clack/prompts'
 import { Command, Option } from 'commander'
 import { scaffoldNest } from './nest-scaffold'
@@ -171,7 +172,7 @@ export async function preview(args: string[]) {
   await mkdir(handoff).catch((err: NodeJS.ErrnoException) => {
     if (err.code === 'EEXIST')
       throw new Error(
-        `A handoff already exists at ${handoff}. Resume using its BUILD.md.`,
+        `A handoff already exists at ${handoff}. Run bn resume ${projectName} to continue.`,
       )
     throw err
   })
@@ -203,11 +204,75 @@ export async function preview(args: string[]) {
     await rm(handoff, { recursive: true, force: true })
     throw error
   }
-  const prompt = `Read ${JSON.stringify(path.join(handoff, 'BUILD.md'))} and carry out the confirmed Better Nest build in this directory.`
+  return continueBuild(target, handoff, agent, auth, options.install)
+}
+
+export async function resume(args: string[]) {
+  const cli = new Command('bn resume')
+    .description('Continue an existing preview from its parent directory')
+    .argument('<projectName>')
+    .addOption(
+      new Option('--agent <agent>')
+        .choices(agentOptions.map((o) => o.value))
+        .default('codex'),
+    )
+    .parse(args, { from: 'user' })
+  const [projectName] = cli.args
+  const nameError = validateName(projectName)
+  if (nameError) throw new Error(nameError)
+  const target = path.resolve(projectName)
+  const handoff = path.resolve(`.better-nest-${projectName}`)
+  const manifest = async (dir: string) =>
+    JSON.parse(await readFile(path.join(dir, 'better-nest.json'), 'utf8'))
+  const [saved, current] = await Promise.all([
+    manifest(handoff),
+    manifest(target),
+  ])
+  if (
+    saved.projectName !== projectName ||
+    ![1, 2, 3].includes(saved.recipeVersion) ||
+    !authOptions.some((o) => o.value === saved.auth) ||
+    typeof saved.install !== 'boolean' ||
+    !Object.keys(saved).every((key) =>
+      isDeepStrictEqual(saved[key], current[key]),
+    )
+  ) {
+    throw new Error('The project does not match its saved Better Nest handoff.')
+  }
+  await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
+  return continueBuild(
+    target,
+    handoff,
+    cli.opts().agent,
+    saved.auth,
+    saved.install,
+    true,
+  )
+}
+
+async function continueBuild(
+  target: string,
+  handoff: string,
+  agent: string,
+  auth: string,
+  install: boolean,
+  resuming = false,
+) {
+  const prompt = [
+    `Read ${JSON.stringify(path.join(handoff, 'BUILD.md'))} and carry out the confirmed Better Nest build in this directory.`,
+    ...(resuming
+      ? [
+          'Resume in place. Inspect the existing files, dependencies and lockfile to identify unfinished steps. Preserve local edits and the existing .env, including its credentials. Do not scaffold again.',
+        ]
+      : []),
+  ].join(' ')
   console.log(`Project: ${target}\nAgent instructions: ${prompt}`)
   if (agent === 'codex') {
     const launchArgs: string[] = []
     if (auth === 'better-auth') {
+      const sources = JSON.parse(
+        await readFile(path.join(assets, 'sources.json'), 'utf8'),
+      )
       launchArgs.push(
         '-c',
         'mcp_servers.better_auth_docs.url=' +
@@ -222,9 +287,9 @@ export async function preview(args: string[]) {
     })
     if (result.error || result.status !== 0)
       throw new Error(
-        'Codex did not finish. Open your agent in the project directory and give it the instructions printed above.',
+        `Codex did not finish. From the parent directory, run bn resume ${path.basename(target)} to continue with the saved choices.`,
       )
-    if (options.install) return runVerifier(target)
+    if (install) return runVerifier(target)
     await readFile(path.join(target, 'package-lock.json'))
     console.log('Dependencies and runtime checks are pending (--no-install).')
   }
