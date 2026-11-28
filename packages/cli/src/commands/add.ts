@@ -22,6 +22,10 @@ export async function handleAddCommand(addonArg?: string): Promise<void> {
   }
 
   const meta = await loadProjectMeta(rootPath)
+  if (meta.recipeVersion !== undefined)
+    throw new Error(
+      'bn add is a legacy command. The agent-first preview currently offers no selectable add-ons.',
+    )
   let targetAddonId = addonArg
 
   if (!targetAddonId) {

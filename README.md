@@ -40,9 +40,22 @@ After an interruption, run `bn resume my-api` from the original parent directory
 
 Run `bn verify` from the generated project or use the Node verifier included in the handoff. Verification requires Node and npm compatible with the selected releases, plus local Docker. For new previews it uses an isolated clean copy and a disposable PostgreSQL database. It tests environment-file loading, schema regeneration, migration drift, lint, unit and end-to-end tests, production startup and database health. Automatic Codex builds also run verification on return from the agent. Older preview projects retain their original checks. With Better Auth selected it also checks anonymous access, signup, signin and session identity.
 
-The Preview acceptance workflow installs the npm tarball and exercises interruption after scaffolding and dependency installation. Pull requests use a verified auth-free test fixture. Weekly runs on the default branch and manual dispatches on a trusted ref use Codex for a fresh Better Auth build and both recovery cases. The live job needs the repository Actions secret `OPENAI_API_KEY` and access to the OpenAI API. A missing credential fails the live check. To run the same gate locally on a signed-in Linux runner with Docker and npm registry access, build the CLI and run `bash .github/scripts/preview-check.sh live`.
+### Setup coverage
 
-## ✨ What's Inside
+| Layout                                    | Legacy CLI (`bn new`) | Agent-first preview (`bn preview`)                                                         |
+| ----------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------ |
+| Standalone Nest API                       | Available             | Fastify REST, PostgreSQL, Drizzle, Zod and npm. Choose email/password sessions or no auth. |
+| Standalone Nest API + TanStack Router SPA | Available             | Deferred                                                                                   |
+| Turborepo with only the Nest API          | Available             | Deferred                                                                                   |
+| Turborepo with Next.js                    | Available             | Deferred                                                                                   |
+| Turborepo with TanStack Start             | Available             | Deferred                                                                                   |
+| Turborepo with TanStack Router SPA        | Available             | Deferred                                                                                   |
+
+The six legacy add-ons are Docker/Compose, Husky, project MCP configuration, BullMQ/Redis, cache and S3-compatible storage. The preview currently offers zero selectable add-ons. Its PostgreSQL verification uses Docker, and its documentation MCP is scoped to the agent session.
+
+On a local machine, build two fresh projects using the same CLI with `--auth better-auth` and `--auth none`. Run `bn verify` in each finished app. The verifier checks the selected dependencies, layout, database and routes, including the absence of auth in the plain API.
+
+## Legacy scaffolding options
 
 | Domain                | Highlights                                                                                                                  |
 | :-------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
@@ -67,11 +80,11 @@ The Preview acceptance workflow installs the npm tarball and exercises interrupt
 
 ---
 
-## 🛠️ Ongoing Developer Workflow (`better-nest` / `bn`)
+## Legacy CLI workflow (`better-nest` / `bn`)
 
 `better-nest` is more than an initial scaffolding generator—it is an ongoing developer companion throughout your project's lifecycle. You can invoke commands with `better-nest` or the shorthand **`bn`**.
 
-### 1. Dynamic Addon Installation (`bn add <addon>`)
+### Dynamic Addon Installation (`bn add <addon>`)
 
 Install and configure modules into an existing project at any time:
 
@@ -93,38 +106,7 @@ The CLI automatically installs required dependencies using your detected package
 
 ---
 
-### 2. Next-Gen Enterprise Schematics (`bn g resource <name>`)
-
-Generate full-stack, production-grade resources tailored to your exact architecture:
-
-```bash
-# Generate a complete CRUD resource
-bn g resource product
-# Or using shorthand alias:
-bn g res product
-```
-
-Unlike default Nest schematics, `better-nest g resource` automatically creates:
-
-- **Database Schema**: Drizzle table (`pgTable` / `sqliteTable`) or Mongoose schema with `@Schema()` and `@Prop()`.
-- **Validation DTOs**: Zod / Standard Schema schemas (`create-*.dto.ts`, `update-*.dto.ts`) or class-validator DTOs based on project configuration.
-- **Service with DI**: Injects database connection or model with CRUD logic.
-- **Controller**: Decorated with `@ApiTags`, `@ApiOperation`, and OpenAPI specs.
-- **Module**: Declarative NestJS module automatically wired into `AppModule`.
-- **Shared Router Contract**: In Turborepo monorepos, exports router contract in `@repo/contracts` for end-to-end oRPC type safety.
-- **Vitest Unit Specs**: Ready-to-run test suite using Vitest.
-
-Granular schematics are also supported:
-
-```bash
-bn g controller <name>   # Generates controller
-bn g service <name>      # Generates service + Vitest spec
-bn g module <name>       # Generates module and registers in AppModule
-```
-
----
-
-## 📖 CLI Flags
+## Legacy CLI flags
 
 ```bash
 bun create better-nest@latest my-app \
@@ -167,9 +149,9 @@ bun create better-nest@latest my-app \
 
 ---
 
-## 🔐 Dual-World Authentication (Web Sessions & Bearer/JWT)
+## Legacy authentication (Web Sessions & Bearer/JWT)
 
-`better-nest` integrates **Better Auth** with a dual-world architecture configured out of the box:
+`better-nest` integrates **Better Auth** with a dual-world architecture in the legacy templates:
 
 - **Browser Web Apps**: Automatic secure HTTP-only cookies with built-in CSRF protection.
 - **Mobile Apps & REST Clients (React Native, Flutter, cURL, Postman)**: Send `Authorization: Bearer <token>` in headers. The `bearer()` plugin validates the token automatically for all `@Session()` protected routes.

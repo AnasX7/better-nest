@@ -7,7 +7,11 @@ The ultimate CLI tool for scaffolding modern, production-ready NestJS applicatio
 
 ---
 
-## ✨ Features & Architecture
+## Agent-first preview
+
+Run `bn preview my-api` for a standalone Fastify REST API with PostgreSQL, Drizzle, Zod and npm. Choose Better Auth email/password sessions or no auth. Use `bn resume my-api` from its parent directory and `bn verify` from the finished app. Frontends, monorepos and selectable add-ons currently belong to the legacy CLI.
+
+## Legacy features and architecture
 
 | Capability            | Options Supported                                                                                    |
 | :-------------------- | :--------------------------------------------------------------------------------------------------- |
@@ -87,11 +91,11 @@ bun create better-nest@latest my-api \
 
 ---
 
-## 🛠️ Ongoing Developer Workflow (`better-nest` / `bn`)
+## Legacy CLI workflow (`better-nest` / `bn`)
 
 `better-nest` is more than an initial scaffolding generator—it is an ongoing developer companion throughout your project's lifecycle. You can invoke commands with `better-nest` or the shorthand **`bn`**.
 
-### 1. Dynamic Addon Installation (`bn add <addon>`)
+### Dynamic Addon Installation (`bn add <addon>`)
 
 Install and configure modules into an existing project at any time:
 
@@ -113,38 +117,7 @@ The CLI automatically installs required dependencies using your detected package
 
 ---
 
-### 2. Next-Gen Enterprise Schematics (`bn g resource <name>`)
-
-Generate full-stack, production-grade resources tailored to your exact architecture:
-
-```bash
-# Generate a complete CRUD resource
-bn g resource product
-# Or using shorthand alias:
-bn g res product
-```
-
-Unlike default Nest schematics, `better-nest g resource` automatically creates:
-
-- **Database Schema**: Drizzle table (`pgTable` / `sqliteTable`) or Mongoose schema with `@Schema()` and `@Prop()`.
-- **Validation DTOs**: Zod / Standard Schema schemas (`create-*.dto.ts`, `update-*.dto.ts`) or class-validator DTOs based on project configuration.
-- **Service with DI**: Injects database connection or model with CRUD logic.
-- **Controller**: Decorated with `@ApiTags`, `@ApiOperation`, and OpenAPI specs.
-- **Module**: Declarative NestJS module automatically wired into `AppModule`.
-- **Shared Router Contract**: In Turborepo monorepos, exports router contract in `@repo/contracts` for end-to-end oRPC type safety.
-- **Vitest Unit Specs**: Ready-to-run test suite using Vitest.
-
-Granular schematics are also supported:
-
-```bash
-bn g controller <name>   # Generates controller
-bn g service <name>      # Generates service + Vitest spec
-bn g module <name>       # Generates module and registers in AppModule
-```
-
----
-
-## 📖 CLI Flag Reference
+## Legacy CLI flags
 
 | Flag                       | Values                                              | Description                                                          | Default               |
 | :------------------------- | :-------------------------------------------------- | :------------------------------------------------------------------- | :-------------------- |
@@ -172,7 +145,7 @@ bn g module <name>       # Generates module and registers in AppModule
 
 ---
 
-## 🔐 Dual-World Authentication (Web Sessions & Bearer/JWT)
+## Legacy authentication (Web Sessions & Bearer/JWT)
 
 `better-nest` integrates **Better Auth** with a dual-world architecture configured out of the box:
 
@@ -184,7 +157,7 @@ bn g module <name>       # Generates module and registers in AppModule
 
 ---
 
-## 🧩 Addons Deep Dive
+## Legacy add-ons
 
 ### 1. BullMQ (`--bullmq`)
 

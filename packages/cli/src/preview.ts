@@ -15,18 +15,6 @@ import { Command, Option } from 'commander'
 import { scaffoldNest } from './nest-scaffold'
 
 const assets = path.resolve(__dirname, '../agent')
-const stack = {
-  arch: 'standalone',
-  frontend: 'none',
-  http: 'fastify',
-  api: 'none',
-  db: 'postgres',
-  orm: 'drizzle',
-  validation: 'zod',
-  pm: 'npm',
-  docs: 'none',
-  addons: [],
-}
 const authOptions = [
   { value: 'better-auth', label: 'Better Auth (email and password)' },
   { value: 'none', label: 'None' },
@@ -68,6 +56,9 @@ export async function preview(args: string[]) {
       'Accept defaults and skip prompts (manual handoff by default)',
     )
     .parse(args, { from: 'user' })
+  const stack = JSON.parse(
+    await readFile(path.join(assets, 'standalone.json'), 'utf8'),
+  )
   const options = cli.opts()
   if (!options.yes && !process.stdin.isTTY)
     throw new Error('Use --yes for noninteractive generation.')
@@ -187,6 +178,10 @@ export async function preview(args: string[]) {
       JSON.stringify(config, null, 2) + '\n',
     )
     await copyFile(path.join(assets, 'verify.mjs'), verifyScript)
+    await copyFile(
+      path.join(assets, 'standalone.json'),
+      path.join(handoff, 'standalone.json'),
+    )
     await copyFile(
       path.join(assets, 'check-layout.mjs'),
       path.join(handoff, 'check-layout.mjs'),

@@ -113,6 +113,17 @@ async function verify() {
     }
   }
 
+  if (config.recipeVersion === 3) {
+    const stack = JSON.parse(
+      await readFile(new URL('./standalone.json', import.meta.url), 'utf8'),
+    )
+    for (const [key, value] of Object.entries(stack))
+      assert.deepEqual(
+        config[key],
+        value,
+        'Unsupported standalone preview setting: ' + key,
+      )
+  }
   if (config.recipeVersion === 1) return exercise(config)
 
   // Generator commands may rewrite source and migrations. Exercise a fresh
@@ -177,6 +188,54 @@ async function exercise(config) {
     for (const script of required)
       assert.ok(pkg.scripts?.[script], `Missing npm script: ${script}`)
     const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
+    if (config.recipeVersion === 3) {
+      // Inspect direct dependencies only. Upstream tooling can legitimately pull in
+      // other adapters, database drivers or frontend packages transitively.
+      const otherStacks = [
+        '@nestjs/platform-express',
+        'mongoose',
+        '@nestjs/mongoose',
+        'better-sqlite3',
+        'class-validator',
+        '@nestjs/swagger',
+        '@scalar/nestjs-api-reference',
+        'next',
+        '@t3-oss/env-nextjs',
+        '@tanstack/react-router',
+        '@tanstack/react-start',
+        '@orpc/server',
+        '@orpc/contract',
+        '@nestjs/bullmq',
+        '@nestjs/cache-manager',
+        '@aws-sdk/client-s3',
+        'husky',
+        'turbo',
+      ]
+      for (const name of otherStacks)
+        assert.ok(
+          !Object.hasOwn(dependencies, name),
+          'Unselected dependency in standalone preview: ' + name,
+        )
+      assert.ok(
+        !pkg.workspaces,
+        'Unexpected package workspaces in standalone preview',
+      )
+      const files = await readdir('.')
+      for (const name of [
+        'client',
+        'apps',
+        'turbo.json',
+        'pnpm-workspace.yaml',
+        'pnpm-lock.yaml',
+        'yarn.lock',
+        'bun.lock',
+        'bun.lockb',
+      ])
+        assert.ok(
+          !files.includes(name),
+          'Unselected workspace or package manager file: ' + name,
+        )
+    }
     const selected = [
       '@nestjs/platform-fastify',
       'drizzle-orm',
@@ -200,11 +259,14 @@ async function exercise(config) {
       )
     }
     const sample = parseEnv(await readFile('.env.example', 'utf8'))
-    if (config.recipeVersion === 3 && config.auth === 'none')
-      assert.ok(
-        !Object.keys(sample).some((key) => key.startsWith('BETTER_AUTH_')),
-        'Unexpected auth settings in .env.example',
-      )
+    if (config.recipeVersion === 3) {
+      for (const key of Object.keys(sample)) {
+        const unselected =
+          /^(NEXT_PUBLIC_|VITE_|REDIS_|S3_)/.test(key) ||
+          (config.auth === 'none' && key.startsWith('BETTER_AUTH_'))
+        assert.ok(!unselected, 'Unselected setting in .env.example: ' + key)
+      }
+    }
     for (const key of [
       'PORT',
       'DATABASE_URL',
@@ -430,8 +492,14 @@ async function exercise(config) {
           })
         ).status
       assert.equal(await getStatus('/'), 200, 'public GET /')
-      if (config.auth === 'none')
+      if (config.auth === 'none') {
         assert.equal(await getStatus('/me'), 404, 'auth-free GET /me')
+        assert.equal(
+          await getStatus('/api/auth/get-session'),
+          404,
+          'auth-free Better Auth session endpoint',
+        )
+      }
     }
     if (config.auth === 'better-auth') {
       const email = await checkSession(origin)

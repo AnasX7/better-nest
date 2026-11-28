@@ -223,3 +223,119 @@ it('resumes a saved preview manually and rejects conflicting project settings', 
     'does not match its saved Better Nest handoff',
   )
 })
+
+it('keeps legacy add-ons and retired generator commands out of preview projects', async () => {
+  const root = await workspace()
+  expect(run(root, 'demo', '--yes', '--auth', 'none').status).toBe(0)
+  const project = path.join(root, 'demo')
+  const manifest = path.join(project, 'better-nest.json')
+  const before = await readFile(manifest, 'utf8')
+  const files = await readdir(project)
+  for (const command of [
+    ['add', 'cache'],
+    ['g', 'resource', 'item'],
+    ['generate', 'controller', 'item'],
+  ]) {
+    const result = spawnSync('bun', [cli, ...command], {
+      cwd: project,
+      encoding: 'utf8',
+    })
+    expect(result.status).toBe(1)
+    expect(result.stderr).toMatch(
+      /legacy command|resource generation was removed/,
+    )
+  }
+  expect(await readFile(manifest, 'utf8')).toBe(before)
+  expect(await readdir(project)).toEqual(files)
+})
+
+it('rejects leftovers in the generated app even when the saved choices are correct', async () => {
+  const root = await workspace()
+  expect(run(root, 'demo', '--yes', '--auth', 'none').status).toBe(0)
+  const project = path.join(root, 'demo')
+  const handoff = path.join(root, '.better-nest-demo')
+  const verify = () =>
+    spawnSync('node', [path.join(handoff, 'verify.mjs')], {
+      cwd: project,
+      encoding: 'utf8',
+    })
+  const scripts = Object.fromEntries(
+    [
+      'build',
+      'lint',
+      'test',
+      'test:e2e',
+      'start:dev',
+      'start:prod',
+      'env:init',
+      'db:generate',
+      'db:migrate',
+    ].map((name) => [name, name]),
+  )
+  const dependencies = {
+    '@nestjs/platform-fastify': '1',
+    'drizzle-orm': '1',
+    'drizzle-kit': '1',
+    zod: '1',
+  }
+  const manifest = (extra: Record<string, string>) =>
+    writeFile(
+      path.join(project, 'package.json'),
+      JSON.stringify({ scripts, dependencies: { ...dependencies, ...extra } }),
+    )
+  for (const extra of [
+    '@nestjs/platform-express',
+    '@nestjs/cache-manager',
+    'better-auth',
+  ]) {
+    await manifest({ [extra]: '1' })
+    const result = verify()
+    expect(result.status).toBe(1)
+    expect(result.stderr).toContain(
+      extra === 'better-auth'
+        ? 'Unexpected auth package: better-auth'
+        : 'Unselected dependency in standalone preview: ' + extra,
+    )
+  }
+  await manifest({})
+  await writeFile(path.join(project, 'pnpm-lock.yaml'), '')
+  expect(verify().stderr).toContain(
+    'Unselected workspace or package manager file: pnpm-lock.yaml',
+  )
+  await rm(path.join(project, 'pnpm-lock.yaml'))
+  await writeFile(
+    path.join(project, '.env.example'),
+    'NEXT_PUBLIC_API_URL=http://localhost:3001',
+  )
+  expect(verify().stderr).toContain(
+    'Unselected setting in .env.example: NEXT_PUBLIC_API_URL',
+  )
+})
+
+it('builds each handoff from its own auth choice across successive runs', async () => {
+  const root = await workspace()
+  const choices = [
+    ['first', 'better-auth'],
+    ['second', 'none'],
+    ['third', 'better-auth'],
+  ]
+  for (const [name, auth] of choices) {
+    const result = run(root, name, '--yes', '--auth', auth)
+    expect(result.status, result.stderr).toBe(0)
+  }
+  for (const [name, auth] of choices) {
+    const handoff = path.join(root, '.better-nest-' + name)
+    const plan = await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
+    const saved = await readFile(path.join(handoff, 'better-nest.json'), 'utf8')
+    expect(JSON.parse(saved)).toMatchObject({
+      projectName: name,
+      auth,
+      addons: [],
+    })
+    expect(
+      await readFile(path.join(root, name, 'better-nest.json'), 'utf8'),
+    ).toBe(saved)
+    expect(plan.includes('mcp.better-auth.com')).toBe(auth === 'better-auth')
+    expect(plan.includes('Authentication is disabled.')).toBe(auth === 'none')
+  }
+})

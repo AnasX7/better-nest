@@ -1,0 +1,12 @@
+{
+  "arch": "standalone",
+  "frontend": "none",
+  "http": "fastify",
+  "api": "none",
+  "db": "postgres",
+  "orm": "drizzle",
+  "validation": "zod",
+  "pm": "npm",
+  "docs": "none",
+  "addons": []
+}

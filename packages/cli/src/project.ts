@@ -15,6 +15,7 @@ export interface ProjectMeta {
   rootPath: string
   serverPath: string
   version?: string
+  recipeVersion?: number
   arch: Architecture
   http: HttpAdapter
   db: Database

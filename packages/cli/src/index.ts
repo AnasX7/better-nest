@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { preview, resume, verify } from './preview'
 import { handleAddCommand } from './commands/add'
-import { handleGenerateCommand } from './commands/generate'
 import {
   intro,
   outro,
@@ -52,8 +51,9 @@ async function main() {
     return
   }
   if (firstArg === 'g' || firstArg === 'generate') {
-    await handleGenerateCommand(process.argv[3], process.argv[4])
-    return
+    throw new Error(
+      'Better Nest resource generation was removed. Use nest generate inside your project.',
+    )
   }
   if (firstArg === 'new') {
     process.argv.splice(2, 1)
@@ -66,13 +66,12 @@ async function main() {
     .description(
       'Better-Nest CLI (bn) - Scaffold and develop production-grade NestJS applications\n\n' +
         'Commands & Developer Workflows:\n' +
-        '  bn [projectName]               Scaffold a new Better-Nest project (default)\n' +
+        '  bn [projectName]               Scaffold a project from a legacy template (default)\n' +
         '  bn preview [projectName]        Build with a coding agent (v2 preview)\n' +
         '  bn resume <projectName>         Continue a saved preview handoff\n' +
         '  bn verify                       Verify a generated preview project\n' +
-        '  bn new [projectName]           Scaffold a new Better-Nest project\n' +
-        '  bn add <addon>                 Install & configure an addon (bullmq, cache, storage, docker, mcp, husky)\n' +
-        '  bn g <resource|co|s|mo> <name> Generate enterprise schematics (resource, controller, service, module)',
+        '  bn new [projectName]           Scaffold a project from a legacy template\n' +
+        '  bn add <addon>                 Configure a legacy project addon (bullmq, cache, storage, docker, mcp, husky)',
     )
     .argument('[projectName]', 'Name of the project')
     .option('--arch <architecture>', 'Architecture type (standalone, monorepo)')
@@ -645,6 +644,4 @@ main().catch((err) => {
 })
 
 export { handleAddCommand } from './commands/add'
-export { handleGenerateCommand, generateResource } from './commands/generate'
 export * from './project'
-export * from './utils/naming'
