@@ -292,7 +292,10 @@ export async function preview(args: string[]) {
   const handoff = path.resolve(`.better-nest-${projectName}`)
   const recipes = ['build', http, stack.db + '-' + stack.orm]
   if (fullstack) recipes.unshift('fullstack')
-  if (auth === 'better-auth') recipes.push('better-auth')
+  if (auth === 'better-auth') {
+    recipes.push('better-auth')
+    if (fullstack) recipes.push('better-auth-client')
+  }
   const instructions = await Promise.all(
     recipes.map((id) =>
       readFile(path.join(assets, 'recipes', id + '.md'), 'utf8'),

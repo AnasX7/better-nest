@@ -26,6 +26,9 @@
     "Official skills": "https://github.com/better-auth/skills",
     "Documentation MCP": "https://mcp.better-auth.com/mcp"
   },
+  "better-auth-client": {
+    "Better Auth React client setup": "https://better-auth.com/docs/installation#create-client-instance"
+  },
   "express": {
     "Nest Express adapter": "https://docs.nestjs.com/http/performance#express-adapter",
     "Express documentation": "https://expressjs.com/"

@@ -649,6 +649,13 @@ it.each(['none', 'better-auth'])(
     expect(
       run(root, 'demo', '--setup', 'fullstack', '--auth', auth, '--yes').status,
     ).toBe(0)
+    const guide = await readFile(
+      path.join(root, '.better-nest-demo/BUILD.md'),
+      'utf8',
+    )
+    expect(guide.includes('apps/web/src/lib/auth-client.ts')).toBe(
+      auth === 'better-auth',
+    )
     const { tasks } = JSON.parse(
       await readFile(path.join(root, 'demo/turbo.json'), 'utf8'),
     )
