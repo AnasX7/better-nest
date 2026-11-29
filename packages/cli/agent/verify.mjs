@@ -1,5 +1,11 @@
 // Run from a generated project. All database writes go to a fresh local test container.
 import assert from 'node:assert/strict'
+import {
+  runNpm,
+  checkPackage,
+  checkEnvironmentExample,
+  checkTaskEnvironment,
+} from './check-workspace.mjs'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import {
@@ -225,10 +231,37 @@ async function verify() {
   const scratch = await mkdtemp(path.join(tmpdir(), 'bn-verify-'))
   const checkout = path.join(scratch, 'project')
   try {
+    if (config.recipeVersion >= 6) {
+      const scopes =
+        config.arch === 'monorepo'
+          ? [
+              ['root', '.'],
+              ['api', 'apps/api'],
+              ['web', 'apps/web'],
+            ]
+          : [['api', '.']]
+      for (const [scope, directory] of scopes) {
+        for (const name of await readdir(directory)) {
+          if (!/^\.env(?:\.[\w-]+)*\.(?:example|sample)$/.test(name)) continue
+          const file = path.posix.join(directory, name)
+          const settings = parseEnv(await readFile(file, 'utf8'))
+          checkEnvironmentExample(config, scope, file, settings)
+        }
+      }
+    }
     await cp(source, checkout, {
       recursive: true,
       filter(file) {
         const name = path.basename(file)
+        if (
+          config.recipeVersion >= 6 &&
+          name === '.git' &&
+          path.dirname(file) !== source
+        )
+          throw new Error(
+            'Unexpected nested Git entry: ' +
+              path.relative(source, file).split(path.sep).join('/'),
+          )
         return (
           ![
             'node_modules',
@@ -301,6 +334,10 @@ async function exercise(config, manifest) {
   if (fullstack) {
     const pkg = JSON.parse(await readFile('package.json', 'utf8'))
     const web = JSON.parse(await readFile('apps/web/package.json', 'utf8'))
+    if (config.recipeVersion >= 6) {
+      checkPackage(pkg, config, 'root', 'package.json')
+      checkPackage(web, config, 'web', 'apps/web/package.json')
+    }
     assert.ok(
       pkg.private &&
         pkg.devDependencies?.turbo &&
@@ -362,35 +399,12 @@ async function exercise(config, manifest) {
       assert.ok(pkg.scripts?.[script], `Missing npm script: ${script}`)
     const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
     if (config.recipeVersion >= 3) {
-      // Inspect direct dependencies only. Upstream tooling can legitimately pull in
-      // other adapters, database drivers or frontend packages transitively.
-      const otherStacks = [
-        ...['express', 'fastify', 'node']
-          .filter((adapter) => adapter !== config.http)
-          .map((adapter) => '@nestjs/platform-' + adapter),
-        'mongoose',
-        '@nestjs/mongoose',
-        'better-sqlite3',
-        'class-validator',
-        '@nestjs/swagger',
-        '@scalar/nestjs-api-reference',
-        'next',
-        '@t3-oss/env-nextjs',
-        '@tanstack/react-router',
-        '@tanstack/react-start',
-        '@orpc/server',
-        '@orpc/contract',
-        '@nestjs/bullmq',
-        '@nestjs/cache-manager',
-        '@aws-sdk/client-s3',
-        'husky',
-        'turbo',
-      ]
-      for (const name of otherStacks)
-        assert.ok(
-          !Object.hasOwn(dependencies, name),
-          'Unselected dependency in standalone preview: ' + name,
-        )
+      checkPackage(
+        pkg,
+        config,
+        'api',
+        fullstack ? 'apps/api/package.json' : 'package.json',
+      )
       assert.ok(
         !pkg.workspaces,
         'Unexpected package workspaces in standalone preview',
@@ -421,28 +435,9 @@ async function exercise(config, manifest) {
     if (config.auth === 'better-auth') selected.push('better-auth', 'auth')
     for (const name of selected)
       assert.ok(dependencies[name], `Missing selected package: ${name}`)
-    if (config.recipeVersion >= 3 && config.auth === 'none') {
-      for (const name of [
-        'auth',
-        'better-auth',
-        '@thallesp/nestjs-better-auth',
-        '@better-auth/drizzle-adapter',
-      ])
-        assert.ok(!dependencies[name], 'Unexpected auth package: ' + name)
-      assert.ok(
-        !pkg.scripts['auth:generate'],
-        'Unexpected auth:generate in an auth-free app',
-      )
-    }
     const sample = parseEnv(await readFile('.env.example', 'utf8'))
-    if (config.recipeVersion >= 3) {
-      for (const key of Object.keys(sample)) {
-        const unselected =
-          /^(NEXT_PUBLIC_|VITE_|REDIS_|S3_)/.test(key) ||
-          (config.auth === 'none' && key.startsWith('BETTER_AUTH_'))
-        assert.ok(!unselected, 'Unselected setting in .env.example: ' + key)
-      }
-    }
+    if (config.recipeVersion >= 3 && config.recipeVersion < 6)
+      checkEnvironmentExample(config, 'api', '.env.example', sample)
     for (const key of [
       'PORT',
       'DATABASE_URL',
@@ -453,17 +448,6 @@ async function exercise(config, manifest) {
       assert.ok(Object.hasOwn(sample, key), `Missing ${key} in .env.example`)
   }
 
-  // npm is a command shim on Windows. Every argument here is a fixed CLI literal.
-  const runNpm = (
-    args,
-    env = process.env,
-    stdio = 'inherit',
-    cwd = process.cwd(),
-  ) => {
-    if (process.platform === 'win32')
-      execFileSync('cmd.exe', ['/d', '/c', 'npm', ...args], { env, stdio, cwd })
-    else execFileSync('npm', args, { env, stdio, cwd })
-  }
   async function regenerateAuthSchema(file, env) {
     const schema = await readFile(file, 'utf8')
     await writeFile(file, schema + '\n// Better Nest regeneration probe\n')
@@ -482,6 +466,8 @@ async function exercise(config, manifest) {
     root,
   )
   runNpm(['ls', '--all'], process.env, ['ignore', 'ignore', 'inherit'], root)
+  if (fullstack && config.recipeVersion >= 6)
+    await checkTaskEnvironment(root, config)
   if (upstream) {
     runNpm(['run', 'env:init'])
     const initial = await readFile('.env', 'utf8')
@@ -546,7 +532,7 @@ async function exercise(config, manifest) {
         }
       }
     }
-    docker(['rm', '--force', container])
+    docker(['rm', '--force', '--volumes', container])
   }
   const interrupt = () => {
     try {

@@ -317,7 +317,7 @@ it('rejects leftovers in the generated app even when the saved choices are corre
     expect(result.stderr).toContain(
       extra === 'better-auth'
         ? 'Unexpected auth package: better-auth'
-        : 'Unselected dependency in standalone preview: ' + extra,
+        : 'Unselected dependency ' + extra + ' in package.json',
     )
   }
   await manifest({})
@@ -331,7 +331,7 @@ it('rejects leftovers in the generated app even when the saved choices are corre
     'NEXT_PUBLIC_API_URL=http://localhost:3001',
   )
   expect(verify().stderr).toContain(
-    'Unselected setting in .env.example: NEXT_PUBLIC_API_URL',
+    'Unselected setting NEXT_PUBLIC_API_URL in .env.example',
   )
 })
 
@@ -759,4 +759,87 @@ it('refuses to resume an initializer while it still owns the stage', async () =>
   expect(await readFile(path.join(root, 'demo/README.md'), 'utf8')).toContain(
     'npm run db:migrate',
   )
+})
+
+it('checks the delivered full-stack workspaces for Git, dependency and environment leftovers', async () => {
+  const root = await workspace()
+  expect(
+    run(root, 'demo', '--setup', 'fullstack', '--auth', 'none', '--yes').status,
+  ).toBe(0)
+  const project = path.join(root, 'demo')
+  const verify = () =>
+    spawnSync('node', [path.join(root, '.better-nest-demo/verify.mjs')], {
+      cwd: project,
+      encoding: 'utf8',
+    }).stderr
+  const nested = path.join(project, 'apps/web/.git')
+  await mkdir(nested)
+  expect(verify()).toContain('apps/web/.git')
+  await rm(nested, { recursive: true })
+  const manifest = path.join(project, 'package.json')
+  const original = await readFile(manifest, 'utf8')
+  await writeFile(
+    manifest,
+    JSON.stringify({
+      ...JSON.parse(original),
+      optionalDependencies: { 'better-auth': '1' },
+    }),
+  )
+  expect(verify()).toContain('better-auth in package.json')
+  await writeFile(manifest, original)
+  for (const leftover of ['@orpc/client', 'swagger-ui-express']) {
+    const file = 'apps/web/package.json'
+    const manifest = path.join(project, file)
+    const original = await readFile(manifest, 'utf8')
+    const pkg = JSON.parse(original)
+    pkg.dependencies = { ...pkg.dependencies, [leftover]: '1' }
+    await writeFile(manifest, JSON.stringify(pkg))
+    expect(verify()).toContain(leftover + ' in ' + file)
+    await writeFile(manifest, original)
+  }
+  for (const file of [
+    '.env.example',
+    'apps/web/.env.example',
+    'apps/api/.env.production.sample',
+  ]) {
+    await writeFile(
+      path.join(project, file),
+      'NEXT_PUBLIC_BETTER_AUTH_URL=http://localhost\n',
+    )
+    expect(verify()).toContain('NEXT_PUBLIC_BETTER_AUTH_URL in ' + file)
+    await rm(path.join(project, file))
+  }
+})
+
+it('keeps new and historical handoffs usable when the parent directory changes', async () => {
+  const root = await workspace()
+  expect(run(root, 'demo', '--yes').status).toBe(0)
+  const guide = path.join(root, '.better-nest-demo/BUILD.md')
+  const fresh = await readFile(guide, 'utf8')
+  expect(fresh).not.toContain(root)
+  const oldRoot = '/original/location'
+  await writeFile(
+    guide,
+    [
+      '# Better Nest build plan',
+      'Project directory: ' + JSON.stringify(oldRoot + '/demo'),
+      'Copy the confirmed settings from ' +
+        JSON.stringify(oldRoot + '/.better-nest-demo/better-nest.json') +
+        ' into the project after running the generator.',
+      'User note to keep.',
+      'From the generated project, run bn verify or invoke Node with this verifier file as its argument: ' +
+        JSON.stringify(oldRoot + '/.better-nest-demo/verify.mjs') +
+        '.',
+    ].join('\n\n'),
+  )
+  const res = spawnSync('bun', [cli, 'resume', 'demo', '--handoff'], {
+    cwd: root,
+    encoding: 'utf8',
+  })
+  expect(res.status, res.stderr).toBe(0)
+  const moved = await readFile(guide, 'utf8')
+  expect(moved).not.toContain(oldRoot)
+  expect(moved).toContain('../demo')
+  expect(moved).toContain('node ../.better-nest-demo/verify.mjs')
+  expect(moved).toContain('User note to keep.')
 })

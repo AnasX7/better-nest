@@ -61,7 +61,7 @@ try {
         page.getByRole('button', { name: label, exact: true }).click(),
       ])
       assert.equal((await identity.json()).email, email)
-      await page.getByText(email, { exact: true }).waitFor()
+      await page.getByText(email).filter({ visible: true }).first().waitFor()
     }
   } else {
     assert.equal(

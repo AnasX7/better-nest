@@ -63,6 +63,47 @@ function validateName(name: string) {
     return 'Use a lowercase project name containing letters, digits, hyphens, or underscores.'
 }
 
+function projectLocation(name: string) {
+  return `Project directory relative to this guide: ../${name}`
+}
+
+function verifyInstructions(name: string) {
+  return `From the project root run \`bn verify\` or \`node ../.better-nest-${name}/verify.mjs\`.`
+}
+
+// Repair generated paths in older guides without rewriting project notes.
+async function relocateGuide(handoff: string, name: string) {
+  const file = path.join(handoff, 'BUILD.md')
+  const guide = await readFile(file, 'utf8')
+  const match = /^Project directory: ("(?:\\.|[^"\\])*")$/m.exec(guide)
+  if (!match) return
+  const original: string = JSON.parse(match[1])
+  const paths = path.posix.isAbsolute(original) ? path.posix : path.win32
+  if (!paths.isAbsolute(original) || paths.basename(original) !== name) return
+  const originalHandoff = paths.join(
+    paths.dirname(original),
+    '.better-nest-' + name,
+  )
+  const verifier = paths.join(originalHandoff, 'verify.mjs')
+  const settings = paths.join(originalHandoff, 'better-nest.json')
+  const oldInstructions = `From the generated project, run bn verify or invoke Node with this verifier file as its argument: ${JSON.stringify(verifier)}.`
+  const updated = guide
+    .replace(match[0], projectLocation(name))
+    .replace(
+      `Copy the confirmed settings from ${JSON.stringify(settings)} into the project after running the generator.`,
+      'Copy the confirmed settings from better-nest.json beside this guide into the project after running the generator.',
+    )
+    .replace(oldInstructions, verifyInstructions(name))
+  const staging = await mkdtemp(path.join(handoff, 'guide-'))
+  try {
+    const replacement = path.join(staging, 'BUILD.md')
+    await writeFile(replacement, updated)
+    await rename(replacement, file)
+  } finally {
+    await rm(staging, { recursive: true, force: true })
+  }
+}
+
 async function statIfPresent(file: string) {
   return lstat(file).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== 'ENOENT') throw error
@@ -263,10 +304,9 @@ export async function preview(args: string[]) {
   const references = recipes.flatMap((id) =>
     Object.entries(sources[id]).map(([label, url]) => `- ${label}: ${url}`),
   )
-  const verifyScript = path.join(handoff, 'verify.mjs')
   const guide = [
     '# Better Nest build plan',
-    `Project directory: ${JSON.stringify(target)}`,
+    projectLocation(projectName),
     'Read the confirmed settings in better-nest.json beside this BUILD.md. The official starters are already in the project directory.',
     `Agent: ${agent}. ${mcpSummary}`,
     ...Object.entries(servers).map(
@@ -286,7 +326,7 @@ export async function preview(args: string[]) {
       : []),
     '## Framework documentation and integration maintainers',
     references.join('\n'),
-    `From the generated project, run bn verify or invoke Node with this verifier file as its argument: ${JSON.stringify(verifyScript)}.`,
+    verifyInstructions(projectName),
   ].join('\n\n')
 
   const occupied = () =>
@@ -320,6 +360,10 @@ export async function preview(args: string[]) {
     await copyFile(
       path.join(assets, 'check-layout.mjs'),
       path.join(preparing, 'check-layout.mjs'),
+    )
+    await copyFile(
+      path.join(assets, 'check-workspace.mjs'),
+      path.join(preparing, 'check-workspace.mjs'),
     )
     if (fullstack)
       await copyFile(
@@ -413,7 +457,7 @@ export async function resume(args: string[]) {
     !options.handoff &&
     activeClient() !== 'codex' &&
     (Boolean(options.agent) || !saved.handoffOnly)
-  await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
+  await relocateGuide(handoff, projectName)
   if (saved.agent && !pkg) await recoverScaffold(handoff, target, saved)
   return continueBuild(
     target,
