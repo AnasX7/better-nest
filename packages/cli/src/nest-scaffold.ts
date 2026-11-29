@@ -6,6 +6,7 @@ import {
   readFile,
   rename,
   rm,
+  writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
 import { configureFullstack } from './fullstack-scaffold'
@@ -109,9 +110,9 @@ export async function scaffoldNest(
           '--agent',
           client === 'claude'
             ? 'claude-code'
-            : client === 'cursor'
-              ? 'cursor'
-              : 'codex',
+            : client === 'other'
+              ? 'universal'
+              : client,
           '--copy',
           '--yes',
         ],
@@ -170,6 +171,12 @@ export async function scaffoldNest(
       npm(['--version'], true).trim(),
     )
     if (git) execFileSync('git', ['init', '--quiet'], { cwd: stage })
+  } else {
+    pkg.betterNest = 'agent-first'
+    await writeFile(
+      path.join(stage, 'package.json'),
+      JSON.stringify(pkg, null, 2) + '\n',
+    )
   }
   await appendFile(
     path.join(stage, '.gitignore'),

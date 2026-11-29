@@ -11,6 +11,7 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { parseEnv } from 'node:util'
 import path from 'node:path'
@@ -79,6 +80,42 @@ async function readManifest(file) {
   }
 }
 
+async function checkClient(config, handoff) {
+  const files = {
+    codex: '.codex/config.toml',
+    claude: '.mcp.json',
+    cursor: '.cursor/mcp.json',
+  }
+  if (config.agent === 'other') return
+  assert.ok(Object.hasOwn(files, config.agent), 'Unsupported agent in handoff.')
+  const file = files[config.agent]
+  const content = await readFile(file, 'utf8')
+  const require = createRequire(import.meta.url)
+  const servers =
+    config.agent === 'codex'
+      ? require(
+          import.meta.dirname === handoff ? './toml.cjs' : 'smol-toml',
+        ).parse(content).mcp_servers
+      : JSON.parse(content).mcpServers
+  for (const [id, expected] of Object.entries(config.mcpServers)) {
+    for (const [key, value] of Object.entries(expected))
+      assert.deepEqual(
+        servers?.[id]?.[key],
+        value,
+        `Incorrect ${id}.${key} in ${file}`,
+      )
+    if (config.agent === 'claude' && expected.url)
+      assert.equal(
+        servers[id].type,
+        'http',
+        `Incorrect ${id} transport in ${file}`,
+      )
+  }
+  for (const id of ['better_auth_docs', 'next_devtools'])
+    if (!Object.hasOwn(config.mcpServers, id))
+      assert.ok(!servers?.[id], `Unselected MCP server ${id} in ${file}`)
+}
+
 async function verify() {
   const project = process.cwd()
   const projectName = path.basename(project)
@@ -105,6 +142,22 @@ async function verify() {
       projectName,
       'Project name differs from the confirmed handoff.',
     )
+    if (expected.agent) {
+      const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+      assert.equal(
+        pkg.name,
+        projectName,
+        'Project package does not match the saved handoff.',
+      )
+      assert.equal(
+        pkg.betterNest,
+        'agent-first',
+        'Missing preview workflow marker in package.json.',
+      )
+      await checkClient(expected, handoff)
+    } else {
+      assert.ok(legacy, 'The original preview project manifest is missing.')
+    }
     if (legacy)
       for (const key of Object.keys(expected))
         assert.deepEqual(

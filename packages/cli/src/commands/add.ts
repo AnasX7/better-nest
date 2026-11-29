@@ -19,13 +19,13 @@ export async function handleAddCommand(addonArg?: string): Promise<void> {
     dir !== path.dirname(dir);
     dir = path.dirname(dir)
   ) {
-    const manifest = path.resolve(
-      dir,
-      '..',
-      '.better-nest-' + path.basename(dir),
-      'better-nest.json',
-    )
-    if (await fs.pathExists(manifest))
+    if (await fs.pathExists(path.join(dir, 'better-nest.json'))) break
+    const pkg = await fs
+      .readJson(path.join(dir, 'package.json'))
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+    if (pkg?.betterNest === 'agent-first')
       throw new Error(
         'bn add is a legacy command. The preview has no selectable add-ons.',
       )

@@ -299,7 +299,12 @@ it('rejects leftovers in the generated app even when the saved choices are corre
   const manifest = (extra: Record<string, string>) =>
     writeFile(
       path.join(project, 'package.json'),
-      JSON.stringify({ scripts, dependencies: { ...dependencies, ...extra } }),
+      JSON.stringify({
+        name: 'demo',
+        betterNest: 'agent-first',
+        scripts,
+        dependencies: { ...dependencies, ...extra },
+      }),
     )
   for (const extra of [
     '@nestjs/platform-express',
@@ -579,4 +584,50 @@ it('resumes and verifies previews from before the client choice was recorded', a
     encoding: 'utf8',
   })
   expect(verified.stderr).toContain('Missing npm script')
+})
+
+it.each([
+  ['codex', '.codex/config.toml'],
+  ['claude', '.mcp.json'],
+  ['cursor', '.cursor/mcp.json'],
+])(
+  'detects MCP configuration drift in %s before installing dependencies',
+  async (agent, file) => {
+    const root = await workspace()
+    expect(
+      run(root, 'demo', '--agent', agent, '--handoff', '--yes').status,
+    ).toBe(0)
+    const project = path.join(root, 'demo')
+    const verify = () =>
+      spawnSync('node', [path.join(root, '.better-nest-demo/verify.mjs')], {
+        cwd: project,
+        encoding: 'utf8',
+      })
+    const config = path.join(project, file)
+    const content = await readFile(config, 'utf8')
+    expect(verify().stderr).toContain('Missing npm script')
+    await writeFile(
+      config,
+      content.replace(
+        'https://mcp.better-auth.com/mcp',
+        'https://example.invalid',
+      ),
+    )
+    expect(verify().stderr).toContain('Incorrect better_auth_docs.url')
+    await rm(config)
+    expect(verify().stderr).toContain(file)
+  },
+)
+
+it('keeps legacy add-ons out of a preview clone after its handoff is gone', async () => {
+  const root = await workspace()
+  expect(run(root, 'demo', '--yes').status).toBe(0)
+  await rm(path.join(root, '.better-nest-demo'), { recursive: true })
+  const cwd = path.join(root, 'demo')
+  const add = spawnSync('bun', [cli, 'add', 'docker'], {
+    cwd,
+    encoding: 'utf8',
+  })
+  expect(add.stderr).toContain('legacy command')
+  expect(await readdir(cwd)).not.toContain('better-nest.json')
 })

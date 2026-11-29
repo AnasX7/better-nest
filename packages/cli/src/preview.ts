@@ -9,6 +9,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
+import { createRequire } from 'node:module'
 import { isDeepStrictEqual } from 'node:util'
 import { isCancel, note, select, text } from '@clack/prompts'
 import { Command, Option } from 'commander'
@@ -103,16 +104,16 @@ export async function preview(args: string[]) {
       : (options.agent ?? detected ?? (options.yes ? 'other' : 'codex'))
   let servers: Servers
   let mcpSummary: string
-  for (;;) {
-    if (!options.yes && !options.agent && !detected)
-      agent = answer(
-        await select({
-          message: 'Which agent will you use for this project?',
-          options: agentOptions,
-          initialValue: agent,
-        }),
-      )
+  if (!options.yes && !options.agent && !detected)
+    agent = answer(
+      await select({
+        message: 'Which agent will you use for this project?',
+        options: agentOptions,
+        initialValue: agent,
+      }),
+    )
 
+  for (;;) {
     if (!options.yes && !cli.args[0])
       projectName = answer(
         await text({
@@ -151,9 +152,10 @@ export async function preview(args: string[]) {
     servers = await projectServers(auth, setup === 'fullstack')
     const destination =
       agent === 'other' ? 'BUILD.md (manual setup)' : mcpFiles[agent]
-    mcpSummary = `MCP servers: ${Object.keys(servers)
+    const serverNames = Object.keys(servers)
       .map((id) => id.replaceAll('_', ' '))
-      .join(', ')} → ${destination}`
+      .join(', ')
+    mcpSummary = `MCP servers: ${serverNames} → ${destination}. Drizzle Kit MCP is conditional on the installed CLI.`
     if (options.yes) break
     note(
       [
@@ -172,13 +174,7 @@ export async function preview(args: string[]) {
       'Review your choices',
     )
     const actions = [{ value: 'build', label: 'Build project' }]
-    if (
-      !cli.args[0] ||
-      !options.setup ||
-      !options.http ||
-      !options.auth ||
-      (!options.agent && !detected)
-    )
+    if (!cli.args[0] || !options.setup || !options.http || !options.auth)
       actions.push({ value: 'edit', label: 'Edit choices' })
     actions.push({ value: 'cancel', label: 'Cancel' })
     const action = answer(
@@ -195,6 +191,7 @@ export async function preview(args: string[]) {
   const config = {
     agent,
     handoffOnly,
+    mcpServers: servers,
     recipeVersion: fullstack ? 5 : 4,
     projectName,
     ...stack,
@@ -264,6 +261,13 @@ export async function preview(args: string[]) {
       path.join(handoff, 'better-nest.json'),
       JSON.stringify(config, null, 2) + '\n',
     )
+    if (agent === 'codex') {
+      const require = createRequire(path.join(assets, 'verify.mjs'))
+      await copyFile(
+        require.resolve('smol-toml'),
+        path.join(handoff, 'toml.cjs'),
+      )
+    }
     await copyFile(path.join(assets, 'verify.mjs'), verifyScript)
     await copyFile(
       path.join(assets, 'standalone.json'),
@@ -331,7 +335,8 @@ export async function resume(args: string[]) {
     typeof saved.install !== 'boolean' ||
     (saved.agent &&
       (!agentOptions.some((o) => o.value === saved.agent) ||
-        pkg.name !== projectName)) ||
+        pkg.name !== projectName ||
+        pkg.betterNest !== 'agent-first')) ||
     (!saved.agent && !current) ||
     (current &&
       !Object.keys(saved).every((key) =>

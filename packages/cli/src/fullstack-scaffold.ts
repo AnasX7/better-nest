@@ -27,6 +27,7 @@ export async function configureFullstack(
   await json('apps/web/package.json', web)
   await json('package.json', {
     name: projectName,
+    betterNest: 'agent-first',
     private: true,
     workspaces: ['apps/api', 'apps/web'],
     packageManager: 'npm@' + npmVersion,
