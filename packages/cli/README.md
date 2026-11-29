@@ -9,7 +9,7 @@ The ultimate CLI tool for scaffolding modern, production-ready NestJS applicatio
 
 ## Agent-first preview
 
-Run `bn preview my-api` for a standalone Nest REST API with Express, Fastify or native Node HTTP with PostgreSQL, Drizzle, Zod and npm. Choose Better Auth email/password sessions or no auth. Use `bn resume my-api` from its parent directory and `bn verify` from the finished app. For a full-stack Turborepo, use `bn preview my-app --setup fullstack` with Next.js in apps/web and Nest in apps/api. Run `npm run dev` and `bn verify` at the workspace root. Keep the sibling `.better-nest-<name>/` folder for resume and verification. Select the MCP client with `--agent codex|claude|cursor|other`. Use `--handoff` to get instructions inside an existing agent session.
+Run `bn preview my-api` for a standalone Nest REST API with Express, Fastify or native Node HTTP with PostgreSQL, Drizzle, Zod and npm. The Nest API uses T3 Env Core with Zod for its typed environment. Choose Better Auth email/password sessions or no auth. Use `bn resume my-api` from its parent directory and `bn verify` from the finished app. For a full-stack Turborepo, use `bn preview my-app --setup fullstack` with Next.js in apps/web and Nest in apps/api. Run `npm run dev` and `bn verify` at the workspace root. Keep the sibling `.better-nest-<name>/` folder for resume and verification. Select the MCP client with `--agent codex|claude|cursor|other`. Use `--handoff` to get instructions inside an existing agent session.
 
 ## Legacy features and architecture
 

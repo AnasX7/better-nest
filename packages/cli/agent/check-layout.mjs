@@ -62,6 +62,24 @@ const entry = outputs.find((file) => path.basename(file) === 'app.module.js')
 assert.ok(entry, 'Could not find the compiled Nest AppModule')
 const compiled = (file) =>
   import(pathToFileURL(path.resolve('dist', path.dirname(entry), file)).href)
+if (config.recipeVersion >= 8) {
+  const { env } = await compiled('config/env.js')
+  assert.ok(
+    env && Number.isInteger(env.PORT),
+    'Export the validated env with a numeric PORT',
+  )
+  assert.ok(
+    env.DATABASE_URL === process.env.DATABASE_URL,
+    'env must expose the configured DATABASE_URL',
+  )
+  for (const key of ['BETTER_AUTH_URL', 'BETTER_AUTH_SECRET'])
+    assert.ok(
+      withAuth
+        ? env[key] && env[key] === process.env[key]
+        : env[key] === undefined,
+      'The validated env must match the authentication choice for ' + key,
+    )
+}
 const { AppModule } = await compiled('app.module.js')
 const { AppController } = await compiled('app.controller.js')
 const { HealthModule } = await compiled('health/health.module.js')

@@ -2,7 +2,7 @@
 
 Check the installed adapter's package exports, peers and maintainer README at its release tag or published commit. Use that version's instructions for the selected HTTP adapter’s body parsing, cookies, trusted origins and guards. Use the official Better Auth skills and documentation MCP when available, with the maintainer documentation as fallback. Record the resolved version and source links for any compatibility decision.
 
-In src/auth/auth.ts define `createAuth(db, env: AuthEnv)`. Derive `AuthEnv` from the validated environment type in src/config/env.ts, e.g. `Pick<Env, 'BETTER_AUTH_URL' | 'BETTER_AUTH_SECRET'>`. Read the URL and secret from `env`. Configure email/password sign-up and sign-in at /api/auth. Use the same factory in src/auth/auth.cli.ts and at runtime.
+In src/auth/auth.ts define `createAuth(db, env: AuthEnv)`. Derive `AuthEnv` from the validated environment type in src/config/env.ts, e.g. `Pick<Env, 'BETTER_AUTH_URL' | 'BETTER_AUTH_SECRET'>`. Add BETTER_AUTH_URL (an HTTP or HTTPS URL) and BETTER_AUTH_SECRET (at least 32 characters) to the API’s T3 Env server schema and runtimeEnvStrict mapping. Pass the exported env into the factory at both entry points. Configure email/password sign-up and sign-in at /api/auth. Use the same factory in src/auth/auth.cli.ts and at runtime.
 
 In src/auth/auth.module.ts register the adapter with its documented forRootAsync interface and inject the database provider exported by DatabaseModule. AppModule imports the local AuthModule.
 

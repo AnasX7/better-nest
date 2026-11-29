@@ -279,7 +279,7 @@ export async function preview(args: string[]) {
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 7,
+    recipeVersion: 8,
     projectName,
     ...stack,
     ...(fullstack ? { arch: 'monorepo', frontend: 'next' } : {}),
@@ -426,7 +426,7 @@ export async function resume(args: string[]) {
     JSON.parse(await readFile(pkgFile, 'utf8'))
   if (
     saved.projectName !== projectName ||
-    ![1, 2, 3, 4, 5, 6, 7].includes(saved.recipeVersion) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8].includes(saved.recipeVersion) ||
     !authOptions.some((o) => o.value === saved.auth) ||
     typeof saved.install !== 'boolean' ||
     (saved.agent &&
