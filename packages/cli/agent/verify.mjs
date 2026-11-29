@@ -193,7 +193,7 @@ async function verify() {
         )
   }
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8].includes(config.recipeVersion) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(config.recipeVersion) ||
     config.pm !== 'npm' ||
     config.db !== 'postgres' ||
     !['better-auth', 'none'].includes(config.auth)
@@ -361,6 +361,27 @@ async function exercise(config, manifest) {
           !web.devDependencies?.['better-auth'],
         'Unexpected web auth dependency',
       )
+    if (config.recipeVersion >= 9) {
+      const files = (await readdir('apps/web/src', { recursive: true })).map(
+        (file) => file.split(path.sep).join('/'),
+      )
+      const sessions = config.auth === 'better-auth'
+      for (const file of [
+        'proxy.ts',
+        'app/dashboard/page.tsx',
+        'lib/auth-client.ts',
+      ])
+        assert.equal(
+          files.includes(file),
+          sessions,
+          `Expected apps/web/src/${file} to be ${sessions ? 'present' : 'absent'}`,
+        )
+      if (sessions)
+        assert.ok(
+          web.dependencies?.['better-auth'],
+          'Missing Better Auth web dependency',
+        )
+    }
     for (const dir of ['.', 'apps/web', 'apps/api']) {
       const files = await readdir(dir)
       for (const lock of [
@@ -739,6 +760,7 @@ async function exercise(config, manifest) {
               webOrigin,
               config.auth,
               browserTools,
+              String(config.recipeVersion),
             ],
             { stdio: 'inherit' },
           )

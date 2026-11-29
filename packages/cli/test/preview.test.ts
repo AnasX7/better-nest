@@ -72,7 +72,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 8,
+    recipeVersion: 9,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -656,6 +656,11 @@ it.each(['none', 'better-auth'])(
     expect(guide.includes('apps/web/src/lib/auth-client.ts')).toBe(
       auth === 'better-auth',
     )
+    for (const file of [
+      'apps/web/src/proxy.ts',
+      'apps/web/src/app/dashboard/page.tsx',
+    ])
+      expect(guide.includes(file)).toBe(auth === 'better-auth')
     const { tasks } = JSON.parse(
       await readFile(path.join(root, 'demo/turbo.json'), 'utf8'),
     )

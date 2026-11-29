@@ -6,7 +6,8 @@ import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 
-const [origin, auth, tools] = process.argv.slice(2)
+const [origin, auth, tools, recipeVersion] = process.argv.slice(2)
+const checkDashboard = Number(recipeVersion) >= 9
 const require = createRequire(path.join(tools, 'package.json'))
 const { chromium } = require('playwright-core')
 const systemChromium = ['/usr/bin/chromium', '/usr/bin/chromium-browser'].find(
@@ -43,6 +44,19 @@ try {
   await Promise.all([responseFor('/api/health'), page.goto(origin)])
   await page.getByText('API online', { exact: true }).waitFor()
   if (auth === 'better-auth') {
+    if (checkDashboard) {
+      const redirect = await page.request.get(origin + '/dashboard', {
+        maxRedirects: 0,
+      })
+      assert.ok(
+        [307, 308].includes(redirect.status()),
+        'Expected a dashboard proxy redirect',
+      )
+      assert.equal(
+        new URL(redirect.headers().location, origin).href,
+        origin + '/',
+      )
+    }
     const email = 'browser-' + randomBytes(12).toString('hex') + '@example.org'
     const password = randomBytes(24).toString('hex')
     for (const [action, label] of [
@@ -63,7 +77,38 @@ try {
       assert.equal((await identity.json()).email, email)
       await page.getByText(email).filter({ visible: true }).first().waitFor()
     }
+    if (checkDashboard) {
+      await page.getByRole('link', { name: 'Dashboard', exact: true }).click()
+      await page.waitForURL(origin + '/dashboard')
+      await page.reload()
+      await page
+        .getByRole('heading', { name: 'Dashboard', exact: true })
+        .waitFor()
+      await page.getByText(email).filter({ visible: true }).first().waitFor()
+
+      // Preserve cookie names so Proxy sees a session cookie, but Nest rejects its value.
+      const cookies = await page.context().cookies(origin)
+      assert.ok(cookies.length > 0, 'Expected a session cookie after signin')
+      await page.context().addCookies(
+        cookies.map((cookie) => ({
+          ...cookie,
+          value: randomBytes(32).toString('hex'),
+        })),
+      )
+      assert.equal((await page.request.get(origin + '/api/me')).status(), 401)
+      await page.goto(origin + '/dashboard')
+      await page.waitForURL(origin + '/')
+      await page.getByRole('button', { name: 'Sign in', exact: true }).waitFor()
+    }
   } else {
+    if (checkDashboard)
+      assert.equal(
+        (
+          await page.request.get(origin + '/dashboard', { maxRedirects: 0 })
+        ).status(),
+        404,
+        'Unexpected dashboard in auth-free project',
+      )
     assert.equal(
       await page.locator('input[type=password]').count(),
       0,

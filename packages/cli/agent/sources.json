@@ -27,6 +27,8 @@
     "Documentation MCP": "https://mcp.better-auth.com/mcp"
   },
   "better-auth-client": {
+    "Next.js Proxy convention": "https://nextjs.org/docs/app/getting-started/proxy",
+    "Better Auth route protection": "https://better-auth.com/docs/integrations/next#auth-protection",
     "Better Auth React client setup": "https://better-auth.com/docs/installation#create-client-instance"
   },
   "express": {

@@ -59,7 +59,7 @@ Docker/Compose and Husky are the selectable legacy add-ons. The preview configur
 
 On a local machine, build two fresh projects using the same CLI with `--auth better-auth` and `--auth none`. Run `bn verify` in each finished app. The verifier checks the selected dependencies, layout, database and routes, including the absence of auth in the plain API.
 
-For the full-stack setup run `bn preview my-app --setup fullstack`. The official initializers create Nest in `apps/api` and Next.js App Router in `apps/web`. The root owns npm workspaces, Turborepo, agent settings and the lockfile. Once the agent finishes, initialize the API environment, provision PostgreSQL and migrate as described in the generated README. From the root use `npm run dev` to start both apps or `npm run build && npm start` for production. Run `bn verify` from that same root to test the web-to-API connection and selected auth behavior.
+For the full-stack setup run `bn preview my-app --setup fullstack`. The official initializers create Nest in `apps/api` and Next.js App Router in `apps/web`. The root owns npm workspaces, Turborepo, agent settings and the lockfile. Once the agent finishes, initialize the API environment, provision PostgreSQL and migrate as described in the generated README. From the root use `npm run dev` to start both apps or `npm run build && npm start` for production. With Better Auth selected, the public home page links signed-in users to `/dashboard`. Next.js Proxy redirects visitors without a session cookie to the home page. The dashboard asks Nest to validate the session before showing the user’s email. Run `bn verify` from the workspace root to test this flow.
 
 ## Legacy scaffolding options
 
