@@ -72,7 +72,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 4,
+    recipeVersion: 6,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -630,4 +630,113 @@ it('keeps legacy add-ons out of a preview clone after its handoff is gone', asyn
   })
   expect(add.stderr).toContain('legacy command')
   expect(await readdir(cwd)).not.toContain('better-nest.json')
+})
+
+it.each(['none', 'better-auth'])(
+  'isolates full-stack API environment for %s',
+  async (auth) => {
+    const root = await workspace()
+    expect(
+      run(root, 'demo', '--setup', 'fullstack', '--auth', auth, '--yes').status,
+    ).toBe(0)
+    const { tasks } = JSON.parse(
+      await readFile(path.join(root, 'demo/turbo.json'), 'utf8'),
+    )
+    for (const task of ['dev', 'start:prod']) {
+      const api = tasks['@app/api#' + task].passThroughEnv
+      expect(api).toContain('DATABASE_URL')
+      expect(api).toContain('API_PORT')
+      for (const key of ['BETTER_AUTH_SECRET', 'BETTER_AUTH_URL'])
+        expect(api.includes(key)).toBe(auth === 'better-auth')
+      expect(tasks['@app/web#' + task].passThroughEnv).toEqual([
+        'API_ORIGIN',
+        'PORT',
+      ])
+    }
+  },
+)
+
+it.each(['absent', 'empty'])(
+  'recovers an interrupted official starter in an %s target and preserves user files',
+  async (state) => {
+    const root = await workspace()
+    const npm = path.join(root, 'test-tools', 'npm')
+    const working = await readFile(npm)
+    await writeFile(
+      npm,
+      "#!/usr/bin/env node\nprocess.kill(process.ppid, 'SIGKILL')\n",
+    )
+    expect(
+      run(
+        root,
+        'demo',
+        '--agent',
+        'cursor',
+        '--setup',
+        'fullstack',
+        '--auth',
+        'none',
+        '--no-git',
+        '--yes',
+      ).signal,
+    ).toBe('SIGKILL')
+    const guide = path.join(root, '.better-nest-demo', 'BUILD.md')
+    const original = await readFile(guide, 'utf8')
+    const resume = () =>
+      spawnSync('bun', [cli, 'resume', 'demo', '--handoff'], {
+        cwd: root,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH:
+            path.join(root, 'test-tools') + path.delimiter + process.env.PATH,
+        },
+      })
+    await writeFile(npm, working)
+    const target = path.join(root, 'demo')
+    await mkdir(target)
+    await writeFile(path.join(target, 'notes.md'), 'local work')
+    expect(resume().stderr).toContain('contains files')
+    expect(await readFile(path.join(target, 'notes.md'), 'utf8')).toBe(
+      'local work',
+    )
+    await rm(path.join(target, 'notes.md'))
+    if (state === 'absent') await rm(target, { recursive: true })
+    const result = resume()
+    expect(result.status, result.stderr).toBe(0)
+    expect(await readdir(target)).toContain('apps')
+    expect(await readFile(guide, 'utf8')).toBe(original)
+    expect(
+      await readFile(path.join(target, '.cursor/mcp.json'), 'utf8'),
+    ).not.toContain('better_auth_docs')
+  },
+)
+
+it('flags a missing quickstart and stray Better Nest MCP settings without blocking unrelated servers', async () => {
+  const root = await workspace()
+  expect(run(root, 'demo', '--agent', 'other', '--yes').status).toBe(0)
+  const cwd = path.join(root, 'demo')
+  const verify = () =>
+    spawnSync('node', [path.join(root, '.better-nest-demo/verify.mjs')], {
+      cwd,
+      encoding: 'utf8',
+    }).stderr
+  await mkdir(path.join(cwd, '.codex'))
+  const config = path.join(cwd, '.codex/config.toml')
+  await writeFile(
+    config,
+    '[mcp_servers.zod_docs]\nurl = "https://example.invalid"',
+  )
+  expect(verify()).toContain(
+    'Unexpected Better Nest MCP configuration in .codex/config.toml',
+  )
+  await writeFile(
+    config,
+    '[mcp_servers.custom]\nurl = "https://example.invalid/zod_docs"',
+  )
+  expect(verify()).toContain('Missing npm script')
+  await writeFile(path.join(cwd, 'README.md'), '# Placeholder')
+  expect(verify()).toContain('Missing from root README.md')
+  await rm(path.join(cwd, 'README.md'))
+  expect(verify()).toContain('README.md')
 })

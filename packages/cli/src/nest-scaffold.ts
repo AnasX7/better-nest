@@ -9,12 +9,13 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
+import { quickstart } from './quickstart'
 import { configureFullstack } from './fullstack-scaffold'
 import { writeProjectMcp, type Client, type Servers } from './agent-tools'
 
 /** Stage the upstream starter before publishing anything in the user's directory. */
 export async function scaffoldNest(
-  handoff: string,
+  staging: string,
   target: string,
   projectName: string,
   git: boolean,
@@ -23,7 +24,7 @@ export async function scaffoldNest(
   authSkills?: string,
   fullstack = false,
 ) {
-  const stage = await mkdtemp(path.join(handoff, 'nest-'))
+  const stage = await mkdtemp(path.join(staging, 'project-'))
   const api = fullstack ? path.join(stage, 'apps', 'api') : stage
   if (fullstack) await mkdir(api, { recursive: true })
   const env = {
@@ -135,7 +136,7 @@ export async function scaffoldNest(
     )
   if (fullstack) {
     // Both initializers run inside the staging directory. Only the workspace root owns Git and the lockfile.
-    const prefs = await mkdtemp(path.join(handoff, 'next-preferences-'))
+    const prefs = await mkdtemp(path.join(staging, 'next-preferences-'))
     try {
       npm(
         [
@@ -169,6 +170,7 @@ export async function scaffoldNest(
       pkg,
       npm(['view', 'turbo@latest', 'version'], true).trim(),
       npm(['--version'], true).trim(),
+      Boolean(authSkills),
     )
     if (git) execFileSync('git', ['init', '--quiet'], { cwd: stage })
   } else {
@@ -182,6 +184,10 @@ export async function scaffoldNest(
     path.join(stage, '.gitignore'),
     (fullstack ? '\n.next/\n.turbo/' : '') +
       '\nnode_modules/\ndist/\n.env\n.env.*\n!.env.example\n*.tsbuildinfo\n',
+  )
+  await writeFile(
+    path.join(stage, 'README.md'),
+    quickstart(projectName, fullstack, Boolean(authSkills)),
   )
   await writeProjectMcp(stage, client, servers)
   await rename(stage, target)

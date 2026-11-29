@@ -7,6 +7,7 @@ export async function configureFullstack(
   pkg: { name: string; scripts: Record<string, string> },
   turbo: string,
   npmVersion: string,
+  sessions: boolean,
 ) {
   const json = (file: string, value: unknown) =>
     writeFile(path.join(stage, file), JSON.stringify(value, null, 2) + '\n')
@@ -41,7 +42,14 @@ export async function configureFullstack(
   const service = {
     cache: false,
     persistent: true,
-    passThroughEnv: ['API_ORIGIN'],
+  }
+  const apiService = {
+    ...service,
+    passThroughEnv: [
+      'DATABASE_URL',
+      'API_PORT',
+      ...(sessions ? ['BETTER_AUTH_URL', 'BETTER_AUTH_SECRET'] : []),
+    ],
   }
   const webService = { ...service, passThroughEnv: ['API_ORIGIN', 'PORT'] }
   await json('turbo.json', {
@@ -54,6 +62,8 @@ export async function configureFullstack(
       },
       dev: service,
       'start:prod': service,
+      '@app/api#start:prod': apiService,
+      '@app/api#dev': apiService,
       '@app/web#start:prod': webService,
       '@app/web#dev': webService,
     },

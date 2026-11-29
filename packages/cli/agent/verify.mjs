@@ -86,17 +86,37 @@ async function checkClient(config, handoff) {
     claude: '.mcp.json',
     cursor: '.cursor/mcp.json',
   }
-  if (config.agent === 'other') return
-  assert.ok(Object.hasOwn(files, config.agent), 'Unsupported agent in handoff.')
-  const file = files[config.agent]
-  const content = await readFile(file, 'utf8')
   const require = createRequire(import.meta.url)
-  const servers =
-    config.agent === 'codex'
+  const parseServers = (client, content) =>
+    client === 'codex'
       ? require(
           import.meta.dirname === handoff ? './toml.cjs' : 'smol-toml',
         ).parse(content).mcp_servers
       : JSON.parse(content).mcpServers
+  if (config.recipeVersion >= 6) {
+    for (const [client, file] of Object.entries(files)) {
+      if (client === config.agent) continue
+      const content = await readFile(file, 'utf8').catch((error) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+      if (content === undefined) continue
+      const servers = parseServers(client, content) ?? {}
+      for (const name of [
+        'zod_docs',
+        'better_auth_docs',
+        'next_devtools',
+        'drizzle_kit',
+      ])
+        assert.ok(
+          !Object.hasOwn(servers, name),
+          'Unexpected Better Nest MCP configuration in ' + file,
+        )
+    }
+  }
+  if (config.agent === 'other') return
+  assert.ok(Object.hasOwn(files, config.agent), 'Unsupported agent in handoff.')
+  const file = files[config.agent]
+  const servers = parseServers(config.agent, await readFile(file, 'utf8'))
   for (const [id, expected] of Object.entries(config.mcpServers)) {
     for (const [key, value] of Object.entries(expected))
       assert.deepEqual(
@@ -167,7 +187,7 @@ async function verify() {
         )
   }
   if (
-    ![1, 2, 3, 4, 5].includes(config.recipeVersion) ||
+    ![1, 2, 3, 4, 5, 6].includes(config.recipeVersion) ||
     config.pm !== 'npm' ||
     config.db !== 'postgres' ||
     !['better-auth', 'none'].includes(config.auth)
@@ -185,7 +205,10 @@ async function verify() {
       )
       delete stack.http
     }
-    if (config.recipeVersion === 5)
+    if (
+      config.recipeVersion === 5 ||
+      (config.recipeVersion === 6 && config.arch === 'monorepo')
+    )
       Object.assign(stack, { arch: 'monorepo', frontend: 'next' })
     for (const [key, value] of Object.entries(stack))
       assert.deepEqual(
@@ -248,7 +271,33 @@ async function migrationFiles(dir) {
 
 async function exercise(config, manifest) {
   const root = process.cwd()
-  const fullstack = config.recipeVersion === 5
+  const fullstack = config.arch === 'monorepo' && config.recipeVersion >= 5
+  if (config.recipeVersion >= 6) {
+    const doc = await readFile('README.md', 'utf8')
+    const workspace = fullstack ? ' --workspace @app/api' : ''
+    for (const item of [
+      'npm ci',
+      'DATABASE_URL',
+      'PostgreSQL',
+      'npm run env:init' + workspace,
+      'npm run db:migrate' + workspace,
+      fullstack ? 'npm run dev' : 'npm run start:dev',
+      fullstack ? 'apps/api/.env' : '.env',
+      ...(config.auth === 'better-auth'
+        ? ['BETTER_AUTH_URL', 'BETTER_AUTH_SECRET']
+        : []),
+    ])
+      assert.ok(
+        doc.includes(item),
+        'Missing from root README.md quickstart: ' + item,
+      )
+    if (config.auth === 'none')
+      assert.doesNotMatch(
+        doc,
+        /BETTER_AUTH_(?:URL|SECRET)/,
+        'Unexpected auth settings in root README.md',
+      )
+  }
   if (fullstack) {
     const pkg = JSON.parse(await readFile('package.json', 'utf8'))
     const web = JSON.parse(await readFile('apps/web/package.json', 'utf8'))
@@ -602,6 +651,20 @@ async function exercise(config, manifest) {
       Number(tableCount) > 0,
       'Migration did not create any application or migration tables',
     )
+    let startEnv = fullstack ? { ...runtime, PORT: String(webPort) } : runtime
+    if (fullstack && config.recipeVersion >= 6) {
+      // The developer workflow above used the file. Exercise deployment with injected settings alone.
+      await rm('.env')
+      startEnv = {
+        ...startEnv,
+        DATABASE_URL: env.DATABASE_URL,
+        API_PORT: String(port),
+      }
+      if (config.auth === 'better-auth') {
+        startEnv.BETTER_AUTH_SECRET = env.BETTER_AUTH_SECRET
+        startEnv.BETTER_AUTH_URL = webOrigin
+      }
+    }
     const startScript = fullstack ? 'start' : 'start:prod'
     const windows = process.platform === 'win32'
     app = upstream
@@ -612,7 +675,7 @@ async function exercise(config, manifest) {
             : ['run', startScript],
           {
             cwd: root,
-            env: fullstack ? { ...runtime, PORT: String(webPort) } : runtime,
+            env: startEnv,
             detached: !windows,
             stdio: 'inherit',
           },
@@ -657,6 +720,41 @@ async function exercise(config, manifest) {
     }
     if (fullstack) {
       await waitForRoute(webOrigin + '/api/health')
+      if (config.recipeVersion >= 6) {
+        const browserTools = await mkdtemp(path.join(tmpdir(), 'bn-browser-'))
+        try {
+          await writeFile(
+            path.join(browserTools, 'package.json'),
+            '{"private":true}\n',
+          )
+          runNpm(
+            [
+              'install',
+              '--no-save',
+              '--no-package-lock',
+              '--no-audit',
+              '--no-fund',
+              '--ignore-scripts',
+              'playwright-core@1.65.1',
+            ],
+            process.env,
+            'inherit',
+            browserTools,
+          )
+          execFileSync(
+            process.execPath,
+            [
+              path.join(import.meta.dirname, 'check-web.mjs'),
+              webOrigin,
+              config.auth,
+              browserTools,
+            ],
+            { stdio: 'inherit' },
+          )
+        } finally {
+          await rm(browserTools, { recursive: true, force: true })
+        }
+      }
       const page = await fetch(webOrigin, {
         signal: AbortSignal.timeout(30000),
       })

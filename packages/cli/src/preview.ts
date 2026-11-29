@@ -1,8 +1,10 @@
+import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import {
   copyFile,
   lstat,
-  mkdir,
+  mkdtemp,
+  rename,
   readFile,
   readdir,
   rm,
@@ -58,6 +60,75 @@ function answer<T>(value: T | symbol): T {
 function validateName(name: string) {
   if (!/^[a-z0-9][a-z0-9_-]{0,100}$/.test(name))
     return 'Use a lowercase project name containing letters, digits, hyphens, or underscores.'
+}
+
+async function statIfPresent(file: string) {
+  return lstat(file).catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== 'ENOENT') throw error
+  })
+}
+
+async function emptyTarget(target: string) {
+  const stat = await statIfPresent(target)
+  return !stat || (stat.isDirectory() && (await readdir(target)).length === 0)
+}
+
+async function recoverScaffold(
+  handoff: string,
+  target: string,
+  saved: {
+    projectName: string
+    agent: Client
+    git: boolean
+    arch: string
+    auth: string
+    mcpServers: Servers
+  },
+) {
+  if (!(await emptyTarget(target)))
+    throw new Error(
+      `The project is incomplete and contains files. Preserve them before retrying: ${target}`,
+    )
+  const entries = await readdir(handoff, { withFileTypes: true })
+  const stage = entries.find(
+    (entry) => entry.isDirectory() && /^stage-\d+-/.test(entry.name),
+  )
+  // Previews from before staging recorded its owner used nest-XXXXXX.
+  const previous =
+    stage ??
+    entries.find(
+      (entry) =>
+        entry.isDirectory() && /^nest-[a-zA-Z0-9]{6}$/.test(entry.name),
+    )
+  if (!previous)
+    throw new Error('No interrupted scaffold was found in the saved handoff.')
+  if (stage) {
+    try {
+      process.kill(Number(stage.name.split('-')[1]), 0)
+      throw new Error('Scaffolding is already running for this project.')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+      // The previous CLI exited before publishing the project.
+    }
+  }
+  const staging = path.join(handoff, `stage-${process.pid}-${randomUUID()}`)
+  await rename(path.join(handoff, previous.name), staging)
+  const sources = JSON.parse(
+    await readFile(path.join(assets, 'sources.json'), 'utf8'),
+  )
+  await scaffoldNest(
+    staging,
+    target,
+    saved.projectName,
+    saved.git,
+    saved.agent,
+    saved.mcpServers,
+    saved.auth === 'better-auth'
+      ? sources['better-auth']['Official skills']
+      : undefined,
+    saved.arch === 'monorepo',
+  )
+  await rm(staging, { recursive: true, force: true })
 }
 
 export async function preview(args: string[]) {
@@ -192,7 +263,7 @@ export async function preview(args: string[]) {
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: fullstack ? 5 : 4,
+    recipeVersion: 6,
     projectName,
     ...stack,
     ...(fullstack ? { arch: 'monorepo', frontend: 'next' } : {}),
@@ -243,43 +314,55 @@ export async function preview(args: string[]) {
     `From the generated project, run bn verify or invoke Node with this verifier file as its argument: ${JSON.stringify(verifyScript)}.`,
   ].join('\n\n')
 
-  // Reserve the handoff before touching the target. A retry must preserve an earlier plan.
-  await mkdir(handoff).catch((err: NodeJS.ErrnoException) => {
-    if (err.code === 'EEXIST')
-      throw new Error(
-        `A handoff already exists at ${handoff}. Run bn resume ${projectName} to continue.`,
-      )
-    throw err
-  })
+  const occupied = () =>
+    new Error(
+      `A handoff already exists at ${handoff}. Run bn resume ${projectName} to continue.`,
+    )
+  if (await statIfPresent(handoff)) throw occupied()
+  if (!(await emptyTarget(target)))
+    throw new Error(`Choose an empty project directory: ${target}`)
+  // Publish a complete recovery plan before calling either upstream initializer.
+  const preparing = await mkdtemp(handoff + '.prepare-')
+  let published = false
   try {
-    const existing = await lstat(target).catch((err: NodeJS.ErrnoException) => {
-      if (err.code !== 'ENOENT') throw err
-    })
-    if (existing && (!existing.isDirectory() || (await readdir(target)).length))
-      throw new Error(`Choose an empty project directory: ${target}`)
     await writeFile(
-      path.join(handoff, 'better-nest.json'),
+      path.join(preparing, 'better-nest.json'),
       JSON.stringify(config, null, 2) + '\n',
     )
-    if (agent === 'codex') {
-      const require = createRequire(path.join(assets, 'verify.mjs'))
-      await copyFile(
-        require.resolve('smol-toml'),
-        path.join(handoff, 'toml.cjs'),
-      )
-    }
-    await copyFile(path.join(assets, 'verify.mjs'), verifyScript)
+    const require = createRequire(path.join(assets, 'verify.mjs'))
+    await copyFile(
+      require.resolve('smol-toml'),
+      path.join(preparing, 'toml.cjs'),
+    )
+    await copyFile(
+      path.join(assets, 'verify.mjs'),
+      path.join(preparing, 'verify.mjs'),
+    )
     await copyFile(
       path.join(assets, 'standalone.json'),
-      path.join(handoff, 'standalone.json'),
+      path.join(preparing, 'standalone.json'),
     )
     await copyFile(
       path.join(assets, 'check-layout.mjs'),
-      path.join(handoff, 'check-layout.mjs'),
+      path.join(preparing, 'check-layout.mjs'),
     )
-    await writeFile(path.join(handoff, 'BUILD.md'), guide)
+    if (fullstack)
+      await copyFile(
+        path.join(assets, 'check-web.mjs'),
+        path.join(preparing, 'check-web.mjs'),
+      )
+    await writeFile(path.join(preparing, 'BUILD.md'), guide)
+    const stageName = path.basename(
+      await mkdtemp(path.join(preparing, `stage-${process.pid}-`)),
+    )
+    await rename(preparing, handoff).catch(async (error) => {
+      if (await statIfPresent(handoff)) throw occupied()
+      throw error
+    })
+    published = true
+    const staging = path.join(handoff, stageName)
     const version = await scaffoldNest(
-      handoff,
+      staging,
       target,
       projectName,
       options.git,
@@ -288,11 +371,12 @@ export async function preview(args: string[]) {
       auth === 'better-auth' ? sources[auth]['Official skills'] : undefined,
       fullstack,
     )
+    await rm(staging, { recursive: true, force: true })
     console.log(
       `Scaffolded ${projectName} with @nestjs/cli@${version}.\nAgent: ${agent} · ${mcpSummary}`,
     )
   } catch (error) {
-    await rm(handoff, { recursive: true, force: true })
+    await rm(published ? handoff : preparing, { recursive: true, force: true })
     throw error
   }
   return continueBuild(
@@ -325,18 +409,20 @@ export async function resume(args: string[]) {
       if (error.code !== 'ENOENT') throw error
     },
   )
+  const pkgFile = path.join(target, 'package.json')
   const pkg =
     saved.agent &&
-    JSON.parse(await readFile(path.join(target, 'package.json'), 'utf8'))
+    (await statIfPresent(pkgFile)) &&
+    JSON.parse(await readFile(pkgFile, 'utf8'))
   if (
     saved.projectName !== projectName ||
-    ![1, 2, 3, 4, 5].includes(saved.recipeVersion) ||
+    ![1, 2, 3, 4, 5, 6].includes(saved.recipeVersion) ||
     !authOptions.some((o) => o.value === saved.auth) ||
     typeof saved.install !== 'boolean' ||
     (saved.agent &&
       (!agentOptions.some((o) => o.value === saved.agent) ||
-        pkg.name !== projectName ||
-        pkg.betterNest !== 'agent-first')) ||
+        (pkg &&
+          (pkg.name !== projectName || pkg.betterNest !== 'agent-first')))) ||
     (!saved.agent && !current) ||
     (current &&
       !Object.keys(saved).every((key) =>
@@ -362,6 +448,7 @@ export async function resume(args: string[]) {
     activeClient() !== 'codex' &&
     (Boolean(options.agent) || !saved.handoffOnly)
   await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
+  if (saved.agent && !pkg) await recoverScaffold(handoff, target, saved)
   return continueBuild(
     target,
     handoff,
