@@ -5,7 +5,6 @@ import { modifyDotEnvFile } from '../transforms/dotenv'
 
 export function composeStandaloneEnvContent(config: ProjectConfig): string {
   const hasDb = config.db !== 'none'
-  const isSqlite = config.db === 'sqlite'
   const hasAuth = config.auth !== 'none'
 
   const fields: string[] = [
@@ -14,17 +13,10 @@ export function composeStandaloneEnvContent(config: ProjectConfig): string {
   ]
 
   if (hasDb) {
-    const defaultUrl = isSqlite
-      ? "'./sqlite.db'"
-      : config.db === 'mongodb'
-        ? "'mongodb://localhost:27017/better_nest'"
-        : "'postgresql://postgres:postgres@localhost:5432/nest_db'"
-    fields.push(`    DATABASE_URL: z.string().min(1).default(${defaultUrl}),`)
-    if (!isSqlite && config.db !== 'mongodb') {
-      fields.push(
-        '    DATABASE_MAX_CONNECTIONS: z.coerce.number().default(10),',
-      )
-    }
+    fields.push(
+      "    DATABASE_URL: z.string().min(1).default('postgresql://postgres:postgres@localhost:5432/nest_db'),",
+      '    DATABASE_MAX_CONNECTIONS: z.coerce.number().default(10),',
+    )
   }
 
   if (hasAuth) {
@@ -58,7 +50,6 @@ export type Env = typeof env
 
 export function composeMonorepoEnvServerContent(config: ProjectConfig): string {
   const hasDb = config.db !== 'none'
-  const isSqlite = config.db === 'sqlite'
   const hasAuth = config.auth !== 'none'
 
   const fields: string[] = [
@@ -67,17 +58,10 @@ export function composeMonorepoEnvServerContent(config: ProjectConfig): string {
   ]
 
   if (hasDb) {
-    const defaultUrl = isSqlite
-      ? "'./sqlite.db'"
-      : config.db === 'mongodb'
-        ? "'mongodb://localhost:27017/better_nest'"
-        : "'postgresql://postgres:postgres@localhost:5432/nest_db'"
-    fields.push(`    DATABASE_URL: z.string().min(1).default(${defaultUrl}),`)
-    if (!isSqlite && config.db !== 'mongodb') {
-      fields.push(
-        '    DATABASE_MAX_CONNECTIONS: z.coerce.number().default(10),',
-      )
-    }
+    fields.push(
+      "    DATABASE_URL: z.string().min(1).default('postgresql://postgres:postgres@localhost:5432/nest_db'),",
+      '    DATABASE_MAX_CONNECTIONS: z.coerce.number().default(10),',
+    )
   }
 
   if (hasAuth) {
@@ -116,7 +100,6 @@ export async function writeEnvFiles(
 ): Promise<void> {
   const isMonorepo = config.arch === 'monorepo'
   const hasDb = config.db !== 'none'
-  const isSqlite = config.db === 'sqlite'
   const hasAuth = config.auth !== 'none'
 
   // 1. Write TypeScript env definitions
@@ -138,16 +121,9 @@ export async function writeEnvFiles(
 
   // 2. Update .env files
   const toRemove: string[] = []
-  const toSet: Record<string, string> = {}
 
   if (!hasDb) {
     toRemove.push('DATABASE_URL', 'DATABASE_MAX_CONNECTIONS')
-  } else if (isSqlite) {
-    toSet['DATABASE_URL'] = './sqlite.db'
-    toRemove.push('DATABASE_MAX_CONNECTIONS')
-  } else if (config.db === 'mongodb') {
-    toSet['DATABASE_URL'] = 'mongodb://localhost:27017/better_nest'
-    toRemove.push('DATABASE_MAX_CONNECTIONS')
   }
 
   if (!hasAuth) {
@@ -164,6 +140,6 @@ export async function writeEnvFiles(
     : [path.join(targetDir, '.env'), path.join(targetDir, '.env.example')]
 
   for (const file of envFileLocations) {
-    await modifyDotEnvFile(file, { set: toSet, remove: toRemove })
+    await modifyDotEnvFile(file, { remove: toRemove })
   }
 }

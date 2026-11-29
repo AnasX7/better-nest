@@ -7,6 +7,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
+import { writeProjectMcp } from './agent-tools'
 
 /** Stage the upstream starter before publishing anything in the user's directory. */
 export async function scaffoldNest(
@@ -125,6 +126,7 @@ export async function scaffoldNest(
     path.join(stage, 'better-nest.json'),
     await readFile(path.join(handoff, 'better-nest.json')),
   )
+  await writeProjectMcp(stage, authSkills ? 'better-auth' : 'none')
   await rename(stage, target)
   return version
 }

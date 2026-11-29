@@ -3,7 +3,7 @@ import type { TemplateType } from '../utils/template'
 
 export type Architecture = 'monorepo' | 'standalone'
 export type Frontend = 'next' | 'tanstack-start' | 'tanstack-router' | 'none'
-export type Database = 'postgres' | 'sqlite' | 'mongodb' | 'none'
+export type Database = 'postgres' | 'none'
 export type AuthProvider = 'better-auth' | 'none'
 
 export interface AddonContext {

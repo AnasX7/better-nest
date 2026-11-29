@@ -26,6 +26,10 @@ export async function handleAddCommand(addonArg?: string): Promise<void> {
     throw new Error(
       'bn add is a legacy command. The agent-first preview currently offers no selectable add-ons.',
     )
+  if (meta.db !== 'postgres' && meta.db !== 'none')
+    throw new Error(
+      'This database is no longer supported by the legacy add-on installer.',
+    )
   let targetAddonId = addonArg
 
   if (!targetAddonId) {

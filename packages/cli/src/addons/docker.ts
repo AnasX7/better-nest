@@ -105,37 +105,7 @@ async function adaptStandaloneDocker(ctx: AddonContext) {
     let content = await fs.readFile(composePath, 'utf8')
 
     // Handle database
-    if (ctx.db === 'mongodb') {
-      content = content.replace(
-        /postgres:\s+condition: service_healthy/,
-        'mongodb:\n        condition: service_healthy',
-      )
-      const mongoService = `  mongodb:
-    image: mongo:7-jammy
-    restart: unless-stopped
-    ports:
-      - '27017:27017'
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: admin
-      MONGO_INITDB_ROOT_PASSWORD: password
-    volumes:
-      - mongodata:/data/db
-    healthcheck:
-      test: ['CMD', 'mongosh', '--eval', "db.adminCommand('ping')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-`
-      content = content.replace(
-        /postgres:[\s\S]*?healthcheck:[\s\S]*?retries: 5\n?/,
-        mongoService,
-      )
-      content = content.replace(/pgdata:/g, 'mongodata:')
-      content = content.replace(
-        /DATABASE_URL: postgresql:[^\n]+/,
-        'DATABASE_URL: mongodb://admin:password@mongodb:27017/better_nest?authSource=admin',
-      )
-    } else if (ctx.db !== 'postgres') {
+    if (ctx.db === 'none') {
       content = content.replace(
         /\s+depends_on:\s+postgres:\s+condition: service_healthy\n?/,
         '\n',
@@ -146,35 +116,13 @@ async function adaptStandaloneDocker(ctx: AddonContext) {
       )
       content = content.replace(/volumes:\s+pgdata:\n?/, '')
 
-      if (ctx.db === 'none') {
-        content = content.replace(/\s+DATABASE_URL:[^\n]+\n/, '\n')
-      } else if (ctx.db === 'sqlite') {
-        content = content.replace(
-          /DATABASE_URL: postgresql:[^\n]+/,
-          'DATABASE_URL: ./sqlite.db',
-        )
-      }
+      content = content.replace(/\s+DATABASE_URL:[^\n]+\n/, '\n')
     }
 
     // If auth is none, remove auth environment variables
     if (ctx.auth === 'none') {
       content = content.replace(/\s+BETTER_AUTH_SECRET:[^\n]+\n/, '\n')
       content = content.replace(/\s+BETTER_AUTH_URL:[^\n]+\n/, '\n')
-    }
-
-    // Handle BullMQ & Redis
-    if (ctx.selectedAddons.includes('bullmq')) {
-      content = applyRedisToCompose(content)
-    }
-
-    // Handle Cloud Storage & MinIO
-    if (ctx.selectedAddons.includes('storage')) {
-      content = applyMinioToCompose(content)
-    }
-
-    // Handle Cloud Storage & MinIO
-    if (ctx.selectedAddons.includes('storage')) {
-      content = applyMinioToCompose(content)
     }
 
     await fs.writeFile(composePath, content, 'utf8')
@@ -275,37 +223,7 @@ CMD ["nginx", "-g", "daemon off;"]
     let content = await fs.readFile(composePath, 'utf8')
 
     // Handle database
-    if (ctx.db === 'mongodb') {
-      content = content.replace(
-        /postgres:\s+condition: service_healthy/,
-        'mongodb:\n        condition: service_healthy',
-      )
-      const mongoService = `  mongodb:
-    image: mongo:7-jammy
-    restart: unless-stopped
-    ports:
-      - '27017:27017'
-    environment:
-      MONGO_INITDB_ROOT_USERNAME: admin
-      MONGO_INITDB_ROOT_PASSWORD: password
-    volumes:
-      - mongodata:/data/db
-    healthcheck:
-      test: ['CMD', 'mongosh', '--eval', "db.adminCommand('ping')"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-`
-      content = content.replace(
-        /postgres:[\s\S]*?healthcheck:[\s\S]*?retries: 5\n?/,
-        mongoService,
-      )
-      content = content.replace(/pgdata:/g, 'mongodata:')
-      content = content.replace(
-        /DATABASE_URL: postgresql:[^\n]+/,
-        'DATABASE_URL: mongodb://admin:password@mongodb:27017/better_nest?authSource=admin',
-      )
-    } else if (ctx.db !== 'postgres') {
+    if (ctx.db === 'none') {
       content = content.replace(
         /\s+depends_on:\s+postgres:\s+condition: service_healthy\n?/,
         '\n',
@@ -316,14 +234,7 @@ CMD ["nginx", "-g", "daemon off;"]
       )
       content = content.replace(/volumes:\s+pgdata:\n?/, '')
 
-      if (ctx.db === 'none') {
-        content = content.replace(/\s+DATABASE_URL:[^\n]+\n/, '\n')
-      } else if (ctx.db === 'sqlite') {
-        content = content.replace(
-          /DATABASE_URL: postgresql:[^\n]+/,
-          'DATABASE_URL: ./sqlite.db',
-        )
-      }
+      content = content.replace(/\s+DATABASE_URL:[^\n]+\n/, '\n')
     }
 
     // Handle frontend: if none, remove web service block
@@ -338,87 +249,6 @@ CMD ["nginx", "-g", "daemon off;"]
       content = content.replace(/\s+BETTER_AUTH_SECRET:[^\n]+\n/, '\n')
     }
 
-    // Handle BullMQ & Redis
-    if (ctx.selectedAddons.includes('bullmq')) {
-      content = applyRedisToCompose(content)
-    }
-
-    // Handle Cloud Storage & MinIO
-    if (ctx.selectedAddons.includes('storage')) {
-      content = applyMinioToCompose(content)
-    }
-
     await fs.writeFile(composePath, content, 'utf8')
   }
-}
-
-function applyRedisToCompose(content: string): string {
-  const redisService = `  redis:
-    image: redis:7-alpine
-    restart: unless-stopped
-    ports:
-      - '6379:6379'
-    volumes:
-      - redisdata:/data
-    healthcheck:
-      test: ['CMD', 'redis-cli', 'ping']
-      interval: 5s
-      timeout: 5s
-      retries: 5
-`
-  content = content.replace(/(services:\n)/, `${redisService}\n`)
-  content = content.replace(
-    /(environment:\n)/,
-    `      REDIS_HOST: redis\n      REDIS_PORT: 6379\n`,
-  )
-  if (content.includes('depends_on:')) {
-    content = content.replace(
-      /(depends_on:\n)/,
-      `      redis:\n        condition: service_healthy\n`,
-    )
-  }
-  if (content.includes('volumes:\n')) {
-    content = content.replace(/(volumes:\n)/, `  redisdata:\n`)
-  } else {
-    content += '\nvolumes:\n  redisdata:\n'
-  }
-  return content
-}
-
-function applyMinioToCompose(content: string): string {
-  const minioService = `  minio:
-    image: minio/minio:RELEASE.2024-11-07T00-52-28Z
-    restart: unless-stopped
-    ports:
-      - '9000:9000'
-      - '9001:9001'
-    environment:
-      MINIO_ROOT_USER: minioadmin
-      MINIO_ROOT_PASSWORD: minioadmin
-    command: server /data --console-address :9001
-    volumes:
-      - miniodata:/data
-    healthcheck:
-      test: ['CMD', 'curl', '-f', 'http://localhost:9000/minio/health/live']
-      interval: 10s
-      timeout: 5s
-      retries: 5
-`
-  content = content.replace(/(services:\n)/, `${minioService}\n`)
-  content = content.replace(
-    /(environment:\n)/,
-    `      S3_ENDPOINT: http://minio:9000\n      S3_ACCESS_KEY_ID: minioadmin\n      S3_SECRET_ACCESS_KEY: minioadmin\n      S3_BUCKET: better-nest\n      S3_REGION: us-east-1\n      S3_FORCE_PATH_STYLE: 'true'\n`,
-  )
-  if (content.includes('depends_on:')) {
-    content = content.replace(
-      /(depends_on:\n)/,
-      `      minio:\n        condition: service_healthy\n`,
-    )
-  }
-  if (content.includes('volumes:\n')) {
-    content = content.replace(/(volumes:\n)/, `  miniodata:\n`)
-  } else {
-    content += '\nvolumes:\n  miniodata:\n'
-  }
-  return content
 }

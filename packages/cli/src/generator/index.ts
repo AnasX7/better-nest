@@ -1,3 +1,4 @@
+import { writeProjectMcp } from '../agent-tools'
 import { saveProjectMeta } from '../project'
 import { httpRecipe } from './recipes/http'
 import { databaseRecipe } from './recipes/database'
@@ -58,6 +59,12 @@ export async function executeGenerator(config: ProjectConfig): Promise<void> {
     git: config.git,
     selectedAddons: config.addons,
   })
+
+  await writeProjectMcp(
+    config.targetDir,
+    config.auth,
+    config.validation !== 'class-validator',
+  )
 
   // 5. Persist better-nest.json project manifest
   await saveProjectMeta(config.targetDir, {

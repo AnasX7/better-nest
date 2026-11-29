@@ -12,7 +12,10 @@ import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { isCancel, note, select, text } from '@clack/prompts'
 import { Command, Option } from 'commander'
+import { documentationServers } from './agent-tools'
 import { scaffoldNest } from './nest-scaffold'
+
+import { httpOptions } from './http-adapters'
 
 const assets = path.resolve(__dirname, '../agent')
 const authOptions = [
@@ -37,9 +40,12 @@ function validateName(name: string) {
 export async function preview(args: string[]) {
   const cli = new Command('bn preview')
     .description(
-      'Create an agent handoff for the standalone NestJS, Fastify and PostgreSQL stack',
+      'Create an agent handoff for the standalone NestJS and PostgreSQL stack',
     )
     .argument('[projectName]')
+    .addOption(
+      new Option('--http <adapter>').choices(httpOptions.map((o) => o.value)),
+    )
     .addOption(
       new Option('--auth <auth>').choices(authOptions.map((o) => o.value)),
     )
@@ -63,6 +69,7 @@ export async function preview(args: string[]) {
   if (!options.yes && !process.stdin.isTTY)
     throw new Error('Use --yes for noninteractive generation.')
   let projectName: string = cli.args[0] ?? 'my-nest-app'
+  let http: string = options.http ?? stack.http
   let auth: string = options.auth ?? 'better-auth'
   let agent: string = options.agent ?? (options.yes ? 'manual' : 'codex')
   for (;;) {
@@ -77,6 +84,14 @@ export async function preview(args: string[]) {
       )
     const nameError = validateName(projectName)
     if (nameError) throw new Error(nameError)
+    if (!options.yes && !options.http)
+      http = answer(
+        await select({
+          message: 'HTTP adapter',
+          options: httpOptions,
+          initialValue: http,
+        }),
+      )
     if (!options.yes && !options.auth)
       auth = answer(
         await select({
@@ -99,7 +114,7 @@ export async function preview(args: string[]) {
         projectName,
         [
           stack.arch,
-          stack.http,
+          http,
           stack.api === 'none' ? 'REST' : stack.api,
           stack.validation,
           stack.db + ' + ' + stack.orm,
@@ -110,7 +125,7 @@ export async function preview(args: string[]) {
       'Review your choices',
     )
     const actions = [{ value: 'build', label: 'Build project' }]
-    if (!cli.args[0] || !options.auth || !options.agent)
+    if (!cli.args[0] || !options.http || !options.auth || !options.agent)
       actions.push({ value: 'edit', label: 'Edit choices' })
     actions.push({ value: 'cancel', label: 'Cancel' })
     const action = answer(
@@ -121,16 +136,17 @@ export async function preview(args: string[]) {
   }
 
   const config = {
-    recipeVersion: 3,
+    recipeVersion: 4,
     projectName,
     ...stack,
+    http,
     auth,
     git: options.git,
     install: options.install,
   }
   const target = path.resolve(projectName)
   const handoff = path.resolve(`.better-nest-${projectName}`)
-  const recipes = ['build', stack.http, stack.db + '-' + stack.orm]
+  const recipes = ['build', http, stack.db + '-' + stack.orm]
   if (auth === 'better-auth') recipes.push('better-auth')
   const instructions = await Promise.all(
     recipes.map((id) =>
@@ -199,7 +215,14 @@ export async function preview(args: string[]) {
     await rm(handoff, { recursive: true, force: true })
     throw error
   }
-  return continueBuild(target, handoff, agent, auth, options.install)
+  return continueBuild(
+    target,
+    handoff,
+    agent,
+    auth,
+    options.install,
+    config.recipeVersion,
+  )
 }
 
 export async function resume(args: string[]) {
@@ -225,7 +248,7 @@ export async function resume(args: string[]) {
   ])
   if (
     saved.projectName !== projectName ||
-    ![1, 2, 3].includes(saved.recipeVersion) ||
+    ![1, 2, 3, 4].includes(saved.recipeVersion) ||
     !authOptions.some((o) => o.value === saved.auth) ||
     typeof saved.install !== 'boolean' ||
     !Object.keys(saved).every((key) =>
@@ -241,6 +264,7 @@ export async function resume(args: string[]) {
     cli.opts().agent,
     saved.auth,
     saved.install,
+    saved.recipeVersion,
     true,
   )
 }
@@ -251,6 +275,7 @@ async function continueBuild(
   agent: string,
   auth: string,
   install: boolean,
+  recipeVersion: number,
   resuming = false,
 ) {
   const prompt = [
@@ -264,16 +289,9 @@ async function continueBuild(
   console.log(`Project: ${target}\nAgent instructions: ${prompt}`)
   if (agent === 'codex') {
     const launchArgs: string[] = []
-    if (auth === 'better-auth') {
-      const sources = JSON.parse(
-        await readFile(path.join(assets, 'sources.json'), 'utf8'),
-      )
-      launchArgs.push(
-        '-c',
-        'mcp_servers.better_auth_docs.url=' +
-          JSON.stringify(sources['better-auth']['Documentation MCP']),
-      )
-    }
+    const servers = await documentationServers(auth, recipeVersion >= 4)
+    for (const [id, { url }] of Object.entries(servers))
+      launchArgs.push('-c', 'mcp_servers.' + id + '.url=' + JSON.stringify(url))
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY)
     if (!interactive) launchArgs.push('exec', '--skip-git-repo-check')
     const result = spawnSync('codex', [...launchArgs, prompt], {

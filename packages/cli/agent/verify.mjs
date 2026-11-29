@@ -80,7 +80,7 @@ async function verify() {
     }),
   )
   if (
-    ![1, 2, 3].includes(config.recipeVersion) ||
+    ![1, 2, 3, 4].includes(config.recipeVersion) ||
     config.pm !== 'npm' ||
     config.db !== 'postgres' ||
     !['better-auth', 'none'].includes(config.auth)
@@ -113,10 +113,17 @@ async function verify() {
     }
   }
 
-  if (config.recipeVersion === 3) {
+  if (config.recipeVersion >= 3) {
     const stack = JSON.parse(
       await readFile(new URL('./standalone.json', import.meta.url), 'utf8'),
     )
+    if (config.recipeVersion >= 4) {
+      assert.ok(
+        ['express', 'fastify', 'node'].includes(config.http),
+        'Unsupported Nest HTTP adapter',
+      )
+      delete stack.http
+    }
     for (const [key, value] of Object.entries(stack))
       assert.deepEqual(
         config[key],
@@ -188,11 +195,13 @@ async function exercise(config) {
     for (const script of required)
       assert.ok(pkg.scripts?.[script], `Missing npm script: ${script}`)
     const dependencies = { ...pkg.dependencies, ...pkg.devDependencies }
-    if (config.recipeVersion === 3) {
+    if (config.recipeVersion >= 3) {
       // Inspect direct dependencies only. Upstream tooling can legitimately pull in
       // other adapters, database drivers or frontend packages transitively.
       const otherStacks = [
-        '@nestjs/platform-express',
+        ...['express', 'fastify', 'node']
+          .filter((adapter) => adapter !== config.http)
+          .map((adapter) => '@nestjs/platform-' + adapter),
         'mongoose',
         '@nestjs/mongoose',
         'better-sqlite3',
@@ -237,7 +246,8 @@ async function exercise(config) {
         )
     }
     const selected = [
-      '@nestjs/platform-fastify',
+      '@nestjs/platform-' +
+        (config.recipeVersion >= 4 ? config.http : 'fastify'),
       'drizzle-orm',
       'drizzle-kit',
       'zod',
@@ -245,7 +255,7 @@ async function exercise(config) {
     if (config.auth === 'better-auth') selected.push('better-auth', 'auth')
     for (const name of selected)
       assert.ok(dependencies[name], `Missing selected package: ${name}`)
-    if (config.recipeVersion === 3 && config.auth === 'none') {
+    if (config.recipeVersion >= 3 && config.auth === 'none') {
       for (const name of [
         'auth',
         'better-auth',
@@ -259,7 +269,7 @@ async function exercise(config) {
       )
     }
     const sample = parseEnv(await readFile('.env.example', 'utf8'))
-    if (config.recipeVersion === 3) {
+    if (config.recipeVersion >= 3) {
       for (const key of Object.keys(sample)) {
         const unselected =
           /^(NEXT_PUBLIC_|VITE_|REDIS_|S3_)/.test(key) ||
@@ -318,7 +328,7 @@ async function exercise(config) {
       (await readFile('.env', 'utf8')) === initial,
       'env:init overwrote an existing .env',
     )
-    if (config.recipeVersion === 3 && config.auth === 'better-auth') {
+    if (config.recipeVersion >= 3 && config.auth === 'better-auth') {
       const offline = 'postgresql://unused:unused@127.0.0.1:1/offline'
       await appendFile('.env', '\nDATABASE_URL=' + offline + '\n')
       await regenerateAuthSchema('src/database/schema/auth.schema.ts', {
@@ -425,7 +435,7 @@ async function exercise(config) {
       )
       runNpm(['run', 'lint'], runtime)
       runNpm(['run', 'build'], runtime)
-      if (config.recipeVersion === 3)
+      if (config.recipeVersion >= 3)
         execFileSync(
           'node',
           [
@@ -483,7 +493,7 @@ async function exercise(config) {
         () => false,
       )
     })
-    if (config.recipeVersion === 3) {
+    if (config.recipeVersion >= 3) {
       const getStatus = async (route) =>
         (
           await fetch(origin + route, {

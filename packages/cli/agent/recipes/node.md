@@ -1,0 +1,3 @@
+## NestJS with native Node HTTP
+
+Use @nestjs/platform-node and compatible Nest packages (12.3 or newer). Create a NestNodeApplication with an explicit new NodeAdapter() in both the application and e2e bootstrap. Use node:http-compatible middleware. Exercise real requests and check app.getHttpAdapter().getType() is node. For Better Auth, inspect the installed Nest integration's non-Fastify middleware and its peer dependencies. If that path loads Express body parsers, install the compatible express library as a direct dependency while keeping NodeAdapter as the sole Nest platform. Verify signup, signin and authenticated GET /me over HTTP.

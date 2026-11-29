@@ -3,16 +3,18 @@
     "Nest CLI and official agent skills": "https://docs.nestjs.com/first-steps",
     "Nest CLI options": "https://docs.nestjs.com/cli/usages",
     "Nest testing": "https://docs.nestjs.com/fundamentals/testing",
-    "Zod": "https://zod.dev"
+    "Zod": "https://zod.dev",
+    "Zod documentation MCP": "https://mcp.inkeep.com/zod/mcp"
   },
   "fastify": {
-    "Nest Fastify integration": "https://docs.nestjs.com/techniques/performance",
+    "Nest Fastify integration": "https://docs.nestjs.com/http/performance#fastify-adapter",
     "Fastify": "https://fastify.dev/docs/latest/"
   },
   "postgres-drizzle": {
     "Drizzle with PostgreSQL": "https://orm.drizzle.team/docs/get-started/postgresql-new",
     "Drizzle Kit generation": "https://orm.drizzle.team/docs/drizzle-kit-generate",
-    "Drizzle migrations": "https://orm.drizzle.team/docs/migrations"
+    "Drizzle migrations": "https://orm.drizzle.team/docs/migrations",
+    "Drizzle Kit MCP": "https://orm.drizzle.team/docs/drizzle-kit-mcp"
   },
   "better-auth": {
     "Better Auth CLI": "https://better-auth.com/docs/concepts/cli",
@@ -22,5 +24,13 @@
     "Agent resource directory": "https://better-auth.com/docs/ai-resources",
     "Official skills": "https://github.com/better-auth/skills",
     "Documentation MCP": "https://mcp.better-auth.com/mcp"
+  },
+  "express": {
+    "Nest Express adapter": "https://docs.nestjs.com/http/performance#express-adapter",
+    "Express documentation": "https://expressjs.com/"
+  },
+  "node": {
+    "Nest native Node adapter": "https://docs.nestjs.com/http/performance#node-adapter",
+    "Node HTTP API": "https://nodejs.org/api/http.html"
   }
 }

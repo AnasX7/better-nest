@@ -63,7 +63,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 3,
+    recipeVersion: 4,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -339,3 +339,39 @@ it('builds each handoff from its own auth choice across successive runs', async 
     expect(plan.includes('Authentication is disabled.')).toBe(auth === 'none')
   }
 })
+
+it.each(['express', 'fastify', 'node'])(
+  'selects only the %s HTTP recipe and automatically registers the selected MCPs',
+  async (http) => {
+    const root = await workspace()
+    for (const auth of ['none', 'better-auth']) {
+      const result = run(root, auth, '--http', http, '--auth', auth, '--yes')
+      expect(result.status, result.stderr).toBe(0)
+      const project = path.join(root, auth)
+      expect(
+        JSON.parse(
+          await readFile(path.join(project, 'better-nest.json'), 'utf8'),
+        ).http,
+      ).toBe(http)
+      const guide = await readFile(
+        path.join(root, '.better-nest-' + auth, 'BUILD.md'),
+        'utf8',
+      )
+      for (const adapter of ['express', 'fastify', 'node'])
+        expect(guide.includes('http/performance#' + adapter + '-adapter')).toBe(
+          http === adapter,
+        )
+      for (const file of [
+        '.mcp.json',
+        '.cursor/mcp.json',
+        '.codex/config.toml',
+      ]) {
+        const config = await readFile(path.join(project, file), 'utf8')
+        expect(config).toContain('https://mcp.inkeep.com/zod/mcp')
+        expect(config.includes('https://mcp.better-auth.com/mcp')).toBe(
+          auth === 'better-auth',
+        )
+      }
+    }
+  },
+)

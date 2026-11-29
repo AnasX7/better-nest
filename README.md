@@ -3,7 +3,7 @@
 [![npm version](https://badge.fury.io/js/create-better-nest.svg)](https://www.npmjs.com/package/create-better-nest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A modular, type-safe CLI for scaffolding production-grade NestJS applications and Turborepo monorepos. Built with Fastify/Express, Drizzle/Mongoose ORM, Better Auth, and contract-first oRPC end-to-end type safety.
+A modular, type-safe CLI for scaffolding production-grade NestJS applications and Turborepo monorepos. Built with Express, Fastify or native Node, Drizzle ORM, Better Auth, and contract-first oRPC end-to-end type safety.
 
 If you are looking to **scaffold a project**, run:
 
@@ -30,11 +30,15 @@ bun run build
 node packages/cli/dist/index.cjs preview my-api
 ```
 
-Choose Better Auth or no authentication, then choose Codex CLI or a manual handoff. The first recipe builds a standalone NestJS REST API with Fastify, Zod, PostgreSQL, Drizzle and npm. The CLI resolves the stable Nest CLI release, runs its standard ESM generator with tests, and installs the official project-local Nest skills. Selecting Better Auth adds its maintainer-published skills for authentication and email/password. The handoff includes the official documentation for environments where skill installation is unavailable. It writes the confirmed choices into the scaffold and places the Markdown instructions, official resources and verifier in `.better-nest-my-api/`. Open the project with your agent and point it at the printed `BUILD.md` to resume. Codex receives the Better Auth documentation MCP for this session when authentication is selected.
+Choose Express, Fastify or native Node HTTP, choose Better Auth or no authentication, then choose Codex CLI or a manual handoff. The first recipe builds a standalone NestJS REST API with the selected HTTP adapter, Zod, PostgreSQL, Drizzle and npm. The CLI resolves the stable Nest CLI release, runs its standard ESM generator with tests, and installs the official project-local Nest skills. Selecting Better Auth adds its maintainer-published skills for authentication and email/password. The handoff includes the official documentation for environments where skill installation is unavailable. It writes the confirmed choices into the scaffold and places the Markdown instructions, official resources and verifier in `.better-nest-my-api/`. Open the project with your agent and point it at the printed `BUILD.md` to resume. Project-local MCP configuration is written for Codex, Claude Code and Cursor. Zod documentation is included by default. Better Auth documentation is included when selected.
 
 New projects keep Drizzle schemas in `src/database/schema/` and migrations in `drizzle/`. Selecting Better Auth adds `src/auth/` for the Nest integration, shared configuration and CLI entry point. Its generated tables live in `src/database/schema/auth.schema.ts`. The session example is `GET /me` on `AppController`. Auth-free projects expose the public root and health endpoints.
 
 For a scripted handoff, use `bn preview my-api --auth better-auth --agent manual --yes` with the built CLI on your PATH. Use `--no-git` to skip Git initialization or `--no-install` to leave install and runtime checks pending. Explicit `--agent codex` requires an installed, signed-in Codex CLI. Scripted launches use its configured execution permissions. The agent needs project write access and access to the npm registry and official sources. The manual handoff can resume a run blocked by local agent permissions.
+
+For an agent-led setup, give your agent the packaged [Better Nest skill](packages/cli/agent/SKILL.md). It asks about the adapter and authentication and then runs the same CLI. For a scripted native Node setup use `bn preview my-api --http node --auth better-auth --agent manual --yes`. Fastify remains the default for scripted calls that omit `--http`.
+
+The project stores documentation servers in `.codex/config.toml`, `.mcp.json` and `.cursor/mcp.json`. A client may ask you to trust the project on first open. The build instructions also check the locked Drizzle Kit for its local MCP command before registering it. [Nest HTTP adapters](https://docs.nestjs.com/http/performance) · [Zod MCP](https://share.inkeep.com/zod/mcp) · [Better Auth MCP](https://better-auth.com/docs/ai-resources/mcp) · [Drizzle Kit MCP](https://orm.drizzle.team/docs/drizzle-kit-mcp)
 
 After an interruption, run `bn resume my-api` from the original parent directory. It checks the project against its saved choices and reopens Codex in place. Use `bn resume my-api --agent manual` to print the recovery prompt for another agent.
 
@@ -42,32 +46,32 @@ Run `bn verify` from the generated project or use the Node verifier included in 
 
 ### Setup coverage
 
-| Layout                                    | Legacy CLI (`bn new`) | Agent-first preview (`bn preview`)                                                         |
-| ----------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------ |
-| Standalone Nest API                       | Available             | Fastify REST, PostgreSQL, Drizzle, Zod and npm. Choose email/password sessions or no auth. |
-| Standalone Nest API + TanStack Router SPA | Available             | Deferred                                                                                   |
-| Turborepo with only the Nest API          | Available             | Deferred                                                                                   |
-| Turborepo with Next.js                    | Available             | Deferred                                                                                   |
-| Turborepo with TanStack Start             | Available             | Deferred                                                                                   |
-| Turborepo with TanStack Router SPA        | Available             | Deferred                                                                                   |
+| Layout                                    | Legacy CLI (`bn new`) | Agent-first preview (`bn preview`)                                                                                     |
+| ----------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Standalone Nest API                       | Available             | Express, Fastify or native Node HTTP with PostgreSQL, Drizzle, Zod and npm. Choose email/password sessions or no auth. |
+| Standalone Nest API + TanStack Router SPA | Available             | Deferred                                                                                                               |
+| Turborepo with only the Nest API          | Available             | Deferred                                                                                                               |
+| Turborepo with Next.js                    | Available             | Deferred                                                                                                               |
+| Turborepo with TanStack Start             | Available             | Deferred                                                                                                               |
+| Turborepo with TanStack Router SPA        | Available             | Deferred                                                                                                               |
 
-The six legacy add-ons are Docker/Compose, Husky, project MCP configuration, BullMQ/Redis, cache and S3-compatible storage. The preview currently offers zero selectable add-ons. Its PostgreSQL verification uses Docker, and its documentation MCP is scoped to the agent session.
+Docker/Compose and Husky are the selectable legacy add-ons. The preview configures documentation MCPs automatically. Its database verifier uses local Docker.
 
 On a local machine, build two fresh projects using the same CLI with `--auth better-auth` and `--auth none`. Run `bn verify` in each finished app. The verifier checks the selected dependencies, layout, database and routes, including the absence of auth in the plain API.
 
 ## Legacy scaffolding options
 
-| Domain                | Highlights                                                                                                                  |
-| :-------------------- | :-------------------------------------------------------------------------------------------------------------------------- |
-| **Architecture**      | **Standalone NestJS API** or **Turborepo Fullstack Monorepo**                                                               |
-| **Type Safety & RPC** | **oRPC** router contracts (`@repo/contracts`) + typed client & React Query hooks (`@repo/api`)                              |
-| **Databases**         | **PostgreSQL** & **SQLite** (via Drizzle ORM) or **MongoDB** (via `@nestjs/mongoose` + `mongoose`)                          |
-| **Validation**        | **Zod** (Standard Schema pipe) or **class-validator** (classic NestJS `ValidationPipe`)                                     |
-| **Auth**              | **Better Auth** (Dual-World: Web sessions, Mobile Bearer, Stateless JWT cookie cache & JWKS)                                |
-| **HTTP Layer**        | **Fastify** (high performance default) or **Express**                                                                       |
-| **Frontend**          | **Next.js 16 App Router** (with Tailwind CSS v4 & shadcn/ui), **TanStack Start**, **TanStack Router SPA**, or pure backend  |
-| **Addons**            | **BullMQ & Redis**, **Cache Manager**, **Cloud Storage (S3/R2/MinIO)**, **Docker Compose**, **Husky**, and **AI Agent MCP** |
-| **Tooling**           | **Oxlint** & **Oxfmt** (Rust-based ultra-fast linter & formatter) + **Vitest** + **Rspack**                                 |
+| Domain                | Highlights                                                                                                                 |
+| :-------------------- | :------------------------------------------------------------------------------------------------------------------------- |
+| **Architecture**      | **Standalone NestJS API** or **Turborepo Fullstack Monorepo**                                                              |
+| **Type Safety & RPC** | **oRPC** router contracts (`@repo/contracts`) + typed client & React Query hooks (`@repo/api`)                             |
+| **Databases**         | **PostgreSQL** with Drizzle, or no database                                                                                |
+| **Validation**        | **Zod** (Standard Schema pipe) or **class-validator** (classic NestJS `ValidationPipe`)                                    |
+| **Auth**              | **Better Auth** (Dual-World: Web sessions, Mobile Bearer, Stateless JWT cookie cache & JWKS)                               |
+| **HTTP Layer**        | **Fastify**, **Express** or **native Node HTTP**                                                                           |
+| **Frontend**          | **Next.js 16 App Router** (with Tailwind CSS v4 & shadcn/ui), **TanStack Start**, **TanStack Router SPA**, or pure backend |
+| **Add-ons**           | Docker Compose and Husky                                                                                                   |
+| **Tooling**           | **Oxlint** & **Oxfmt** (Rust-based ultra-fast linter & formatter) + **Vitest** + **Rspack**                                |
 
 ---
 
@@ -89,15 +93,6 @@ On a local machine, build two fresh projects using the same CLI with `--auth bet
 Install and configure modules into an existing project at any time:
 
 ```bash
-# Add BullMQ background queues & Redis
-bn add bullmq
-
-# Add S3 / MinIO Cloud Storage
-bn add storage
-
-# Add Cache Manager
-bn add cache
-
 # Add Docker multi-stage build & Docker Compose
 bn add docker
 ```
@@ -114,12 +109,9 @@ bun create better-nest@latest my-app \
   --frontend next \
   --api orpc \
   --validation zod \
-  --db mongodb \
+  --db postgres \
   --auth better-auth \
   --docs scalar \
-  --bullmq \
-  --cache \
-  --storage \
   --docker \
   --pm bun \
   --install
@@ -131,18 +123,14 @@ bun create better-nest@latest my-app \
 - `--frontend <next|tanstack-start|tanstack-router|none>`
 - `--api <orpc|none>`
 - `--validation <zod|class-validator>`
-- `--http <fastify|express>`
-- `--db <postgres|sqlite|mongodb|none>`
-- `--orm <drizzle|mongoose|none>`
+- `--http <fastify|express|node>`
+- `--db <postgres|none>`
+- `--orm <drizzle|none>`
 - `--auth <better-auth|none>`
 - `--docs <scalar|swagger|none>`
 - `--pm <bun|pnpm|npm>`
 - `--docker / --no-docker`
 - `--husky / --no-husky`
-- `--mcp / --no-mcp`
-- `--bullmq / --no-bullmq`
-- `--cache / --no-cache`
-- `--storage / --no-storage`
 - `--git / --no-git`
 - `--install / --no-install`
 - `-y, --yes`

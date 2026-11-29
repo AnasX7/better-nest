@@ -12,7 +12,7 @@ export const httpRecipe: Recipe = {
       return
     }
 
-    // Apply Express adapter
+    // Replace the Fastify starter with the selected Nest platform.
     const serverDirs =
       config.arch === 'monorepo'
         ? [path.join(config.targetDir, 'apps/server')]
@@ -30,7 +30,12 @@ export const httpRecipe: Recipe = {
           'fastify',
         ])
         await addDependencies(pkgPath, {
-          '@nestjs/platform-express': '^12.0.1',
+          ...(config.http === 'node'
+            ? {
+                '@nestjs/platform-node': '^12.3.0',
+                ...(config.auth === 'better-auth' ? { express: '^5.1.0' } : {}),
+              }
+            : { '@nestjs/platform-express': '^12.0.1' }),
           compression: '^1.8.0',
           cors: '^2.8.5',
           helmet: '^8.1.0',
@@ -38,6 +43,9 @@ export const httpRecipe: Recipe = {
         await addDependencies(
           pkgPath,
           {
+            ...(config.http === 'express'
+              ? { '@types/express': '^5.0.0' }
+              : {}),
             '@types/compression': '^1.7.5',
             '@types/cors': '^2.8.17',
           },
@@ -54,7 +62,9 @@ export const httpRecipe: Recipe = {
         let content = await fs.readFile(filterPath, 'utf8')
         content = content.replace(
           /import type \{ FastifyReply \} from 'fastify'/,
-          "import type { Response } from 'express'",
+          config.http === 'node'
+            ? "import type { NodeResponse as Response } from '@nestjs/platform-node'"
+            : "import type { Response } from 'express'",
         )
         content = content.replace(/<FastifyReply>/g, '<Response>')
         await fs.writeFile(filterPath, content, 'utf8')

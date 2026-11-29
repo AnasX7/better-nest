@@ -1,6 +1,6 @@
 ## Better Auth sessions
 
-Check the installed adapter's package exports, peers and maintainer README at its release tag or published commit. Use that version's instructions for Fastify body parsing, cookies, trusted origins and guards. Use the official Better Auth skills and documentation MCP when available, with the maintainer documentation as fallback. Record the resolved version and source links for any compatibility decision.
+Check the installed adapter's package exports, peers and maintainer README at its release tag or published commit. Use that version's instructions for the selected HTTP adapter’s body parsing, cookies, trusted origins and guards. Use the official Better Auth skills and documentation MCP when available, with the maintainer documentation as fallback. Record the resolved version and source links for any compatibility decision.
 
 Create src/auth/auth.module.ts, auth.ts and auth.cli.ts. In auth.ts, expose one factory for the Better Auth configuration. Accept the database and validated settings as dependencies. Register the adapter inside the local AuthModule with its documented forRootAsync interface and inject the database provider exported by DatabaseModule. AppModule imports the local AuthModule. Configure email/password sign-up and sign-in at /api/auth, using BETTER_AUTH_URL and BETTER_AUTH_SECRET.
 
