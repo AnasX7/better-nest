@@ -24,7 +24,7 @@ export function quickstart(
         name +
         '-db -p 127.0.0.1:5432:5432 -e POSTGRES_PASSWORD=local_dev -e POSTGRES_DB=app postgres:17-alpine\ndocker exec ' +
         name +
-        '-db pg_isready -U postgres -d app\n```',
+        '-db pg_isready -h 127.0.0.1 -U postgres -d app\n```',
       'For subsequent runs, start that container with `docker start ' +
         name +
         '-db`.',

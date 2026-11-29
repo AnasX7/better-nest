@@ -69,13 +69,15 @@ try {
       0,
       'Unexpected password field',
     )
-    assert.equal(
-      await page
-        .getByRole('button', { name: /sign[ -]?(in|up)|log[ -]?in/i })
-        .count(),
-      0,
-      'Unexpected authentication button',
-    )
+    for (const role of ['link', 'button']) {
+      assert.equal(
+        await page
+          .getByRole(role, { name: /sign[ -]?(in|up)|log[ -]?in/i })
+          .count(),
+        0,
+        'Unexpected authentication ' + role,
+      )
+    }
     assert.ok(
       !requests.some(
         (route) => route === '/api/me' || route.startsWith('/api/auth/'),
@@ -83,11 +85,30 @@ try {
       'Unexpected authentication request',
     )
   }
-  await page.route('**/api/health', (route) =>
-    route.fulfill({ status: 503, body: '{}' }),
-  )
-  await page.reload()
-  await page.getByText('API offline', { exact: true }).waitFor()
+  // Hold the response so the initial render cannot masquerade as an outage.
+  let release
+  const paused = new Promise((resolve) => {
+    release = resolve
+  })
+  await page.route('**/api/health', async (route) => {
+    await paused
+    await route.fulfill({ status: 503, body: '{}' })
+  })
+  try {
+    await Promise.all([
+      page.waitForRequest(origin + '/api/health'),
+      page.reload({ waitUntil: 'domcontentloaded' }),
+    ])
+    await page.getByText('Checking', { exact: true }).waitFor()
+    const response = page.waitForResponse(
+      (r) => r.url() === origin + '/api/health' && r.status() === 503,
+    )
+    release()
+    await (await response).finished()
+    await page.getByText('API offline', { exact: true }).waitFor()
+  } finally {
+    release()
+  }
   console.log('Browser verified readiness and the selected session behavior.')
 } finally {
   await browser.close()

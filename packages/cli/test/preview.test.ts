@@ -740,3 +740,23 @@ it('flags a missing quickstart and stray Better Nest MCP settings without blocki
   await rm(path.join(cwd, 'README.md'))
   expect(verify()).toContain('README.md')
 })
+
+it('refuses to resume an initializer while it still owns the stage', async () => {
+  const root = await workspace()
+  const npm = path.join(root, 'test-tools', 'npm')
+  const original = await readFile(npm, 'utf8')
+  const probe = `const resumed = require('node:child_process').spawnSync('bun', [${JSON.stringify(cli)}, 'resume','demo','--handoff'], {cwd:${JSON.stringify(root)},encoding:'utf8',timeout:5000});
+    if (!resumed.stderr?.includes('Scaffolding is already running')) process.exit(3)`
+  await writeFile(
+    npm,
+    original.replace(
+      "if (args[0] === 'view') console.log('12.0.15')",
+      `if (args[0] === 'view') { ${probe}; console.log('12.0.15') }`,
+    ),
+  )
+  const result = run(root, 'demo', '--agent', 'other', '--yes')
+  expect(result.status, result.stderr).toBe(0)
+  expect(await readFile(path.join(root, 'demo/README.md'), 'utf8')).toContain(
+    'npm run db:migrate',
+  )
+})

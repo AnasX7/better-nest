@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import {
   copyFile,
   lstat,
+  mkdir,
   mkdtemp,
   rename,
   readFile,
@@ -22,7 +22,8 @@ import {
   type Client,
   type Servers,
 } from './agent-tools'
-import { scaffoldNest } from './nest-scaffold'
+import { scaffoldNest, type ScaffoldSettings } from './nest-scaffold'
+import { checkInterruptedOwner, withScaffoldOwner } from './scaffold-owner'
 
 import { httpOptions } from './http-adapters'
 
@@ -76,14 +77,7 @@ async function emptyTarget(target: string) {
 async function recoverScaffold(
   handoff: string,
   target: string,
-  saved: {
-    projectName: string
-    agent: Client
-    git: boolean
-    arch: string
-    auth: string
-    mcpServers: Servers
-  },
+  saved: ScaffoldSettings,
 ) {
   if (!(await emptyTarget(target)))
     throw new Error(
@@ -91,9 +85,9 @@ async function recoverScaffold(
     )
   const entries = await readdir(handoff, { withFileTypes: true })
   const stage = entries.find(
-    (entry) => entry.isDirectory() && /^stage-\d+-/.test(entry.name),
+    (entry) => entry.isDirectory() && /^stage-[a-f0-9-]{36}$/.test(entry.name),
   )
-  // Previews from before staging recorded its owner used nest-XXXXXX.
+  // Older handoffs kept the unfinished official starter in nest-XXXXXX.
   const previous =
     stage ??
     entries.find(
@@ -102,33 +96,14 @@ async function recoverScaffold(
     )
   if (!previous)
     throw new Error('No interrupted scaffold was found in the saved handoff.')
-  if (stage) {
-    try {
-      process.kill(Number(stage.name.split('-')[1]), 0)
-      throw new Error('Scaffolding is already running for this project.')
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
-      // The previous CLI exited before publishing the project.
-    }
-  }
-  const staging = path.join(handoff, `stage-${process.pid}-${randomUUID()}`)
-  await rename(path.join(handoff, previous.name), staging)
-  const sources = JSON.parse(
-    await readFile(path.join(assets, 'sources.json'), 'utf8'),
-  )
-  await scaffoldNest(
-    staging,
-    target,
-    saved.projectName,
-    saved.git,
-    saved.agent,
-    saved.mcpServers,
-    saved.auth === 'better-auth'
-      ? sources['better-auth']['Official skills']
-      : undefined,
-    saved.arch === 'monorepo',
-  )
-  await rm(staging, { recursive: true, force: true })
+  if (stage) await checkInterruptedOwner(stage.name)
+  await withScaffoldOwner(async (name) => {
+    const staging = path.join(handoff, name)
+    // A single recovery attempt can claim this particular abandoned stage.
+    await rename(path.join(handoff, previous.name), staging)
+    await scaffoldNest(staging, target, saved)
+    await rm(staging, { recursive: true, force: true })
+  })
 }
 
 export async function preview(args: string[]) {
@@ -352,29 +327,20 @@ export async function preview(args: string[]) {
         path.join(preparing, 'check-web.mjs'),
       )
     await writeFile(path.join(preparing, 'BUILD.md'), guide)
-    const stageName = path.basename(
-      await mkdtemp(path.join(preparing, `stage-${process.pid}-`)),
-    )
-    await rename(preparing, handoff).catch(async (error) => {
-      if (await statIfPresent(handoff)) throw occupied()
-      throw error
+    await withScaffoldOwner(async (stageName) => {
+      await mkdir(path.join(preparing, stageName))
+      await rename(preparing, handoff).catch(async (error) => {
+        if (await statIfPresent(handoff)) throw occupied()
+        throw error
+      })
+      published = true
+      const staging = path.join(handoff, stageName)
+      const version = await scaffoldNest(staging, target, config)
+      await rm(staging, { recursive: true, force: true })
+      console.log(
+        `Scaffolded ${projectName} with @nestjs/cli@${version}.\nAgent: ${agent} · ${mcpSummary}`,
+      )
     })
-    published = true
-    const staging = path.join(handoff, stageName)
-    const version = await scaffoldNest(
-      staging,
-      target,
-      projectName,
-      options.git,
-      agent,
-      servers,
-      auth === 'better-auth' ? sources[auth]['Official skills'] : undefined,
-      fullstack,
-    )
-    await rm(staging, { recursive: true, force: true })
-    console.log(
-      `Scaffolded ${projectName} with @nestjs/cli@${version}.\nAgent: ${agent} · ${mcpSummary}`,
-    )
   } catch (error) {
     await rm(published ? handoff : preparing, { recursive: true, force: true })
     throw error

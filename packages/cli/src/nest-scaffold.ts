@@ -13,17 +13,24 @@ import { quickstart } from './quickstart'
 import { configureFullstack } from './fullstack-scaffold'
 import { writeProjectMcp, type Client, type Servers } from './agent-tools'
 
+export interface ScaffoldSettings {
+  projectName: string
+  git: boolean
+  agent: Client
+  mcpServers: Servers
+  auth: string
+  arch: string
+}
+
 /** Stage the upstream starter before publishing anything in the user's directory. */
 export async function scaffoldNest(
   staging: string,
   target: string,
-  projectName: string,
-  git: boolean,
-  client: Client,
-  servers: Servers,
-  authSkills?: string,
-  fullstack = false,
+  settings: ScaffoldSettings,
 ) {
+  const { projectName, git, agent: client, mcpServers: servers } = settings
+  const fullstack = settings.arch === 'monorepo'
+  const sessions = settings.auth === 'better-auth'
   const stage = await mkdtemp(path.join(staging, 'project-'))
   const api = fullstack ? path.join(stage, 'apps', 'api') : stage
   if (fullstack) await mkdir(api, { recursive: true })
@@ -95,7 +102,10 @@ export async function scaffoldNest(
       'Nest skill installation was unavailable. Use the official Nest docs in BUILD.md.',
     )
   }
-  if (authSkills) {
+  if (sessions) {
+    const sources = JSON.parse(
+      await readFile(path.resolve(__dirname, '../agent/sources.json'), 'utf8'),
+    )
     try {
       npm(
         [
@@ -104,7 +114,7 @@ export async function scaffoldNest(
           '--',
           'skills@latest',
           'add',
-          authSkills,
+          sources['better-auth']['Official skills'],
           '--skill',
           'better-auth-best-practices',
           'email-and-password-best-practices',
@@ -170,7 +180,7 @@ export async function scaffoldNest(
       pkg,
       npm(['view', 'turbo@latest', 'version'], true).trim(),
       npm(['--version'], true).trim(),
-      Boolean(authSkills),
+      sessions,
     )
     if (git) execFileSync('git', ['init', '--quiet'], { cwd: stage })
   } else {
@@ -187,7 +197,7 @@ export async function scaffoldNest(
   )
   await writeFile(
     path.join(stage, 'README.md'),
-    quickstart(projectName, fullstack, Boolean(authSkills)),
+    quickstart(projectName, fullstack, sessions),
   )
   await writeProjectMcp(stage, client, servers)
   await rename(stage, target)
