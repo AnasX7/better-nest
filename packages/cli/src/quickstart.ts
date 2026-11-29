@@ -3,6 +3,7 @@ export function quickstart(
   name: string,
   fullstack: boolean,
   sessions: boolean,
+  start = false,
 ) {
   const env = fullstack ? 'apps/api/.env' : '.env'
   const workspace = fullstack ? ' --workspace @app/api' : ''
@@ -12,7 +13,9 @@ export function quickstart(
     [
       '# ' + name,
       fullstack
-        ? 'Nest API and Next.js web app in an npm workspace.'
+        ? 'Nest API and ' +
+          (start ? 'TanStack Start' : 'Next.js') +
+          ' web app in an npm workspace.'
         : 'Standalone Nest API.',
       '## Run locally',
       'From the repository root, use a Node.js version supported by the installed frameworks and npm. Install the locked dependencies and initialize your local settings.',
@@ -50,7 +53,7 @@ export function quickstart(
       '## Production startup',
       ...(fullstack
         ? [
-            'Set API_ORIGIN to the reachable API origin when building the web app. At startup, PORT belongs to Next.js and API_PORT belongs to Nest. Supply DATABASE_URL' +
+            'Set API_ORIGIN to the reachable Nest origin for the web build and server. At startup, PORT belongs to the web server and API_PORT belongs to Nest. Supply DATABASE_URL' +
               (sessions ? ', BETTER_AUTH_URL and BETTER_AUTH_SECRET' : '') +
               ' to the API environment.',
           ]

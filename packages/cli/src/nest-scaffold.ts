@@ -19,6 +19,7 @@ export interface ScaffoldSettings {
   agent: Client
   mcpServers: Servers
   auth: string
+  frontend?: string
   arch: string
 }
 
@@ -30,6 +31,7 @@ export async function scaffoldNest(
 ) {
   const { projectName, git, agent: client, mcpServers: servers } = settings
   const fullstack = settings.arch === 'monorepo'
+  const start = settings.frontend === 'tanstack-start'
   const sessions = settings.auth === 'better-auth'
   const stage = await mkdtemp(path.join(staging, 'project-'))
   const api = fullstack ? path.join(stage, 'apps', 'api') : stage
@@ -146,33 +148,76 @@ export async function scaffoldNest(
     )
   if (fullstack) {
     // Both initializers run inside the staging directory. Only the workspace root owns Git and the lockfile.
-    const prefs = await mkdtemp(path.join(staging, 'next-preferences-'))
-    try {
+    if (start) {
       npm(
         [
           'exec',
           '--yes',
-          '--package=create-next-app@latest',
+          '--package=@tanstack/cli@latest',
           '--',
-          'create-next-app',
+          'tanstack',
+          'create',
+          'web',
+          '--target-dir',
           'apps/web',
+          '--framework',
+          'React',
+          '--blank',
+          '--deployment',
+          'nitro',
+          '--toolchain',
+          'eslint',
+          '--package-manager',
+          'npm',
+          '--no-install',
+          '--no-git',
+          '--intent',
           '--yes',
-          '--ts',
-          '--app',
-          '--empty',
-          '--src-dir',
-          '--eslint',
-          '--use-npm',
-          '--skip-install',
-          '--disable-git',
-          '--no-agent-feedback',
         ],
         false,
-        stage,
-        { XDG_CONFIG_HOME: prefs, APPDATA: prefs },
       )
-    } finally {
-      await rm(prefs, { recursive: true, force: true })
+      // This upstream template pin installs an invalid lru-cache for unstorage in npm workspaces.
+      const webManifest = path.join(stage, 'apps/web/package.json')
+      const web = JSON.parse(await readFile(webManifest, 'utf8'))
+      if (web.dependencies?.nitro === '3.0.260610-beta') {
+        const published = npm(['view', 'nitro@latest', 'version'], true).trim()
+        // Keep the tested Node adapter if the latest tag has moved to another major.
+        web.dependencies.nitro =
+          /^3\.\d+\.\d+(?:-[\w.-]+)?$/.test(published) &&
+          published !== web.dependencies.nitro
+            ? published
+            : '3.0.261103-rc'
+        await writeFile(webManifest, JSON.stringify(web, null, 2) + '\n')
+      }
+    } else {
+      const prefs = await mkdtemp(path.join(staging, 'next-preferences-'))
+      try {
+        npm(
+          [
+            'exec',
+            '--yes',
+            '--package=create-next-app@latest',
+            '--',
+            'create-next-app',
+            'apps/web',
+            '--yes',
+            '--ts',
+            '--app',
+            '--empty',
+            '--src-dir',
+            '--eslint',
+            '--use-npm',
+            '--skip-install',
+            '--disable-git',
+            '--no-agent-feedback',
+          ],
+          false,
+          stage,
+          { XDG_CONFIG_HOME: prefs, APPDATA: prefs },
+        )
+      } finally {
+        await rm(prefs, { recursive: true, force: true })
+      }
     }
     await configureFullstack(
       stage,
@@ -181,6 +226,7 @@ export async function scaffoldNest(
       npm(['view', 'turbo@latest', 'version'], true).trim(),
       npm(['--version'], true).trim(),
       sessions,
+      start,
     )
     if (git) execFileSync('git', ['init', '--quiet'], { cwd: stage })
   } else {
@@ -190,14 +236,15 @@ export async function scaffoldNest(
       JSON.stringify(pkg, null, 2) + '\n',
     )
   }
+  const webIgnore = start ? '\n.output/\n.nitro/' : '\n.next/'
   await appendFile(
     path.join(stage, '.gitignore'),
-    (fullstack ? '\n.next/\n.turbo/' : '') +
+    (fullstack ? webIgnore + '\n.turbo/' : '') +
       '\nnode_modules/\ndist/\n.env\n.env.*\n!.env.example\n*.tsbuildinfo\n',
   )
   await writeFile(
     path.join(stage, 'README.md'),
-    quickstart(projectName, fullstack, sessions),
+    quickstart(projectName, fullstack, sessions, start),
   )
   await writeProjectMcp(stage, client, servers)
   await rename(stage, target)

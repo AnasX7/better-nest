@@ -30,7 +30,11 @@ import { httpOptions } from './http-adapters'
 const assets = path.resolve(__dirname, '../agent')
 const setupOptions = [
   { value: 'standalone', label: 'Standalone Nest API' },
-  { value: 'fullstack', label: 'Full-stack Turborepo (Nest + Next.js)' },
+  { value: 'fullstack', label: 'Full-stack Turborepo' },
+]
+const frontendOptions = [
+  { value: 'next', label: 'Next.js App Router' },
+  { value: 'tanstack-start', label: 'TanStack Start' },
 ]
 const authOptions = [
   { value: 'better-auth', label: 'Better Auth (email and password)' },
@@ -157,6 +161,11 @@ export async function preview(args: string[]) {
       new Option('--setup <setup>').choices(setupOptions.map((o) => o.value)),
     )
     .addOption(
+      new Option('--frontend <framework>').choices(
+        frontendOptions.map((o) => o.value),
+      ),
+    )
+    .addOption(
       new Option('--http <adapter>').choices(httpOptions.map((o) => o.value)),
     )
     .addOption(
@@ -181,7 +190,9 @@ export async function preview(args: string[]) {
   if (!options.yes && !process.stdin.isTTY)
     throw new Error('Use --yes for noninteractive generation.')
   let projectName: string = cli.args[0] ?? 'my-nest-app'
-  let setup: string = options.setup ?? 'standalone'
+  let setup: string =
+    options.setup ?? (options.frontend ? 'fullstack' : 'standalone')
+  let frontend: string = options.frontend ?? 'next'
   let http: string = options.http ?? stack.http
   let auth: string = options.auth ?? 'better-auth'
   const detected = activeClient()
@@ -212,12 +223,22 @@ export async function preview(args: string[]) {
       )
     const nameError = validateName(projectName)
     if (nameError) throw new Error(nameError)
-    if (!options.yes && !options.setup)
+    if (!options.yes && !options.setup && !options.frontend)
       setup = answer(
         await select({
           message: 'Project setup',
           options: setupOptions,
           initialValue: setup,
+        }),
+      )
+    if (options.frontend && setup !== 'fullstack')
+      throw new Error('--frontend requires the fullstack setup.')
+    if (setup === 'fullstack' && !options.yes && !options.frontend)
+      frontend = answer(
+        await select({
+          message: 'Web framework',
+          options: frontendOptions,
+          initialValue: frontend,
         }),
       )
     if (!options.yes && !options.http)
@@ -236,7 +257,10 @@ export async function preview(args: string[]) {
           initialValue: auth,
         }),
       )
-    servers = await projectServers(auth, setup === 'fullstack')
+    servers = await projectServers(
+      auth,
+      setup === 'fullstack' && frontend === 'next',
+    )
     const destination =
       agent === 'other' ? 'BUILD.md (manual setup)' : mcpFiles[agent]
     const serverNames = Object.keys(servers)
@@ -249,6 +273,7 @@ export async function preview(args: string[]) {
         projectName,
         [
           setupOptions.find((o) => o.value === setup)!.label,
+          ...(setup === 'fullstack' ? [frontend] : []),
           http,
           stack.api === 'none' ? 'REST' : stack.api,
           stack.validation,
@@ -261,7 +286,13 @@ export async function preview(args: string[]) {
       'Review your choices',
     )
     const actions = [{ value: 'build', label: 'Build project' }]
-    if (!cli.args[0] || !options.setup || !options.http || !options.auth)
+    if (
+      !cli.args[0] ||
+      (!options.setup && !options.frontend) ||
+      !options.http ||
+      !options.auth ||
+      (setup === 'fullstack' && !options.frontend)
+    )
       actions.push({ value: 'edit', label: 'Edit choices' })
     actions.push({ value: 'cancel', label: 'Cancel' })
     const action = answer(
@@ -279,10 +310,10 @@ export async function preview(args: string[]) {
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 9,
+    recipeVersion: 10,
     projectName,
     ...stack,
-    ...(fullstack ? { arch: 'monorepo', frontend: 'next' } : {}),
+    ...(fullstack ? { arch: 'monorepo', frontend } : {}),
     http,
     auth,
     git: options.git,
@@ -291,10 +322,10 @@ export async function preview(args: string[]) {
   const target = path.resolve(projectName)
   const handoff = path.resolve(`.better-nest-${projectName}`)
   const recipes = ['build', http, stack.db + '-' + stack.orm]
-  if (fullstack) recipes.unshift('fullstack')
+  if (fullstack) recipes.unshift('fullstack', frontend)
   if (auth === 'better-auth') {
     recipes.push('better-auth')
-    if (fullstack) recipes.push('better-auth-client')
+    if (fullstack) recipes.push('better-auth-client', frontend + '-auth')
   }
   const instructions = await Promise.all(
     recipes.map((id) =>
@@ -429,7 +460,11 @@ export async function resume(args: string[]) {
     JSON.parse(await readFile(pkgFile, 'utf8'))
   if (
     saved.projectName !== projectName ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(saved.recipeVersion) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(saved.recipeVersion) ||
+    (saved.recipeVersion >= 10 &&
+      (saved.arch === 'monorepo'
+        ? !frontendOptions.some((option) => option.value === saved.frontend)
+        : saved.arch !== 'standalone' || saved.frontend !== 'none')) ||
     !authOptions.some((o) => o.value === saved.auth) ||
     typeof saved.install !== 'boolean' ||
     (saved.agent &&

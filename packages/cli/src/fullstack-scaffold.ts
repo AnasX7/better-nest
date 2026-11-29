@@ -8,20 +8,24 @@ export async function configureFullstack(
   turbo: string,
   npmVersion: string,
   sessions: boolean,
+  start = false,
 ) {
   const json = (file: string, value: unknown) =>
     writeFile(path.join(stage, file), JSON.stringify(value, null, 2) + '\n')
   const web = JSON.parse(
     await readFile(path.join(stage, 'apps/web/package.json'), 'utf8'),
   )
-  if (!web.dependencies?.next || !web.scripts?.dev)
-    throw new Error(
-      'The official Next starter did not produce a web workspace.',
-    )
+  if (
+    !web.dependencies?.[start ? '@tanstack/react-start' : 'next'] ||
+    !web.scripts?.dev
+  )
+    throw new Error('The selected web starter did not produce a web workspace.')
   pkg.name = '@app/api'
   pkg.scripts.dev = 'npm run start:dev'
   web.name = '@app/web'
-  web.scripts['start:prod'] = 'next start'
+  web.scripts['start:prod'] = start
+    ? 'node .output/server/index.mjs'
+    : 'next start'
   if (!/^\d+\.\d+\.\d+$/.test(turbo))
     throw new Error('Could not resolve a stable Turborepo release.')
   await json('apps/api/package.json', pkg)
@@ -57,7 +61,9 @@ export async function configureFullstack(
     tasks: {
       build: {
         dependsOn: ['^build'],
-        outputs: ['dist/**', '.next/**', '!.next/cache/**'],
+        outputs: start
+          ? ['dist/**', '.output/**']
+          : ['dist/**', '.next/**', '!.next/cache/**'],
         env: ['API_ORIGIN'],
       },
       dev: service,

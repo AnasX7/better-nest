@@ -23,8 +23,9 @@ export function checkPackage(pkg, config, scope, file) {
     '@nestjs/swagger',
     '@scalar/nestjs-api-reference',
     '@t3-oss/env-nextjs',
-    '@tanstack/react-router',
-    '@tanstack/react-start',
+    ...(scope === 'web' && config.frontend === 'tanstack-start'
+      ? ['next', 'next-devtools-mcp']
+      : ['@tanstack/react-router', '@tanstack/react-start']),
     '@orpc/server',
     '@orpc/contract',
     '@nestjs/bullmq',
@@ -47,6 +48,9 @@ export function checkPackage(pkg, config, scope, file) {
         ]
       : []),
     ...(scope === 'api' ? ['next', 'turbo'] : []),
+    ...(scope === 'root' && config.frontend === 'tanstack-start'
+      ? ['next']
+      : []),
   ]
   for (const name of excluded)
     assert.ok(

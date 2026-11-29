@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 
-const [origin, auth, tools, recipeVersion] = process.argv.slice(2)
+const [origin, auth, tools, recipeVersion, frontend] = process.argv.slice(2)
 const checkDashboard = Number(recipeVersion) >= 9
 const require = createRequire(path.join(tools, 'package.json'))
 const { chromium } = require('playwright-core')
@@ -49,8 +49,10 @@ try {
         maxRedirects: 0,
       })
       assert.ok(
-        [307, 308].includes(redirect.status()),
-        'Expected a dashboard proxy redirect',
+        (frontend === 'tanstack-start' ? [302, 303, 307] : [307, 308]).includes(
+          redirect.status(),
+        ),
+        'Expected a dashboard redirect',
       )
       assert.equal(
         new URL(redirect.headers().location, origin).href,

@@ -27,8 +27,6 @@
     "Documentation MCP": "https://mcp.better-auth.com/mcp"
   },
   "better-auth-client": {
-    "Next.js Proxy convention": "https://nextjs.org/docs/app/getting-started/proxy",
-    "Better Auth route protection": "https://better-auth.com/docs/integrations/next#auth-protection",
     "Better Auth React client setup": "https://better-auth.com/docs/installation#create-client-instance"
   },
   "express": {
@@ -40,10 +38,27 @@
     "Node HTTP API": "https://nodejs.org/api/http.html"
   },
   "fullstack": {
-    "Next CLI": "https://nextjs.org/docs/app/api-reference/cli/create-next-app",
-    "Next rewrites": "https://nextjs.org/docs/app/api-reference/config/next-config-js/rewrites",
-    "Next developer MCP": "https://nextjs.org/docs/app/guides/mcp",
     "Turborepo workspace structure": "https://turborepo.dev/docs/crafting-your-repository/structuring-a-repository",
     "Turbo tasks": "https://turborepo.dev/docs/crafting-your-repository/configuring-tasks"
+  },
+  "next": {
+    "Next CLI": "https://nextjs.org/docs/app/api-reference/cli/create-next-app",
+    "Next rewrites": "https://nextjs.org/docs/app/api-reference/config/next-config-js/rewrites",
+    "Next developer MCP": "https://nextjs.org/docs/app/guides/mcp"
+  },
+  "next-auth": {
+    "Next.js Proxy convention": "https://nextjs.org/docs/app/getting-started/proxy",
+    "Better Auth route protection": "https://better-auth.com/docs/integrations/next#auth-protection"
+  },
+  "tanstack-start": {
+    "TanStack CLI": "https://tanstack.com/cli/latest/docs/cli-reference",
+    "Start server routes": "https://tanstack.com/start/latest/docs/framework/react/guide/server-routes",
+    "Start hosting": "https://tanstack.com/start/latest/docs/framework/react/guide/hosting",
+    "TanStack Intent skills": "https://tanstack.com/intent/latest/docs/overview",
+    "TanStack documentation commands and MCP migration": "https://tanstack.com/cli/latest/docs/mcp-migration"
+  },
+  "tanstack-start-auth": {
+    "Start server functions": "https://tanstack.com/start/latest/docs/framework/react/guide/server-functions",
+    "Authenticated routes": "https://tanstack.com/router/latest/docs/framework/react/guide/authenticated-routes"
   }
 }

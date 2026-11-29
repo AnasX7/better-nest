@@ -193,7 +193,7 @@ async function verify() {
         )
   }
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9].includes(config.recipeVersion) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(config.recipeVersion) ||
     config.pm !== 'npm' ||
     config.db !== 'postgres' ||
     !['better-auth', 'none'].includes(config.auth)
@@ -215,7 +215,13 @@ async function verify() {
       config.recipeVersion === 5 ||
       (config.recipeVersion >= 6 && config.arch === 'monorepo')
     )
-      Object.assign(stack, { arch: 'monorepo', frontend: 'next' })
+      Object.assign(stack, {
+        arch: 'monorepo',
+        frontend:
+          config.recipeVersion >= 10 && config.frontend === 'tanstack-start'
+            ? 'tanstack-start'
+            : 'next',
+      })
     for (const [key, value] of Object.entries(stack))
       assert.deepEqual(
         config[key],
@@ -269,6 +275,9 @@ async function verify() {
             'dist',
             'coverage',
             '.next',
+            '.output',
+            '.nitro',
+            '.tanstack',
             '.turbo',
           ].includes(name) &&
           !name.endsWith('.tsbuildinfo') &&
@@ -332,6 +341,7 @@ async function exercise(config, manifest) {
       )
   }
   if (fullstack) {
+    const start = config.frontend === 'tanstack-start'
     const pkg = JSON.parse(await readFile('package.json', 'utf8'))
     const web = JSON.parse(await readFile('apps/web/package.json', 'utf8'))
     if (config.recipeVersion >= 6) {
@@ -352,8 +362,9 @@ async function exercise(config, manifest) {
       'Expected the API and web workspaces',
     )
     assert.ok(
-      web.dependencies?.next && web.dependencies?.react,
-      'Expected a Next.js web workspace',
+      web.dependencies?.[start ? '@tanstack/react-start' : 'next'] &&
+        web.dependencies?.react,
+      'Expected the selected React web framework',
     )
     if (config.auth === 'none')
       assert.ok(
@@ -367,8 +378,9 @@ async function exercise(config, manifest) {
       )
       const sessions = config.auth === 'better-auth'
       for (const file of [
-        'proxy.ts',
-        'app/dashboard/page.tsx',
+        ...(start
+          ? ['routes/dashboard.tsx']
+          : ['proxy.ts', 'app/dashboard/page.tsx']),
         'lib/auth-client.ts',
       ])
         assert.equal(
@@ -376,6 +388,24 @@ async function exercise(config, manifest) {
           sessions,
           `Expected apps/web/src/${file} to be ${sessions ? 'present' : 'absent'}`,
         )
+      if (config.recipeVersion >= 10 && !start) {
+        assert.ok(
+          !files.includes('routes/dashboard.tsx') &&
+            !files.includes('routeTree.gen.ts'),
+          'Unexpected TanStack routes in Next.js workspace',
+        )
+      }
+      if (start) {
+        assert.ok(
+          !files.includes('proxy.ts') && !files.includes('app'),
+          'Unexpected Next.js layout in TanStack Start workspace',
+        )
+        const webRoot = await readdir('apps/web')
+        assert.ok(
+          !webRoot.some((file) => file.startsWith('next.config.')),
+          'Unexpected Next.js configuration',
+        )
+      }
       if (sessions)
         assert.ok(
           web.dependencies?.['better-auth'],
@@ -761,6 +791,7 @@ async function exercise(config, manifest) {
               config.auth,
               browserTools,
               String(config.recipeVersion),
+              config.frontend,
             ],
             { stdio: 'inherit' },
           )
@@ -771,14 +802,14 @@ async function exercise(config, manifest) {
       const page = await fetch(webOrigin, {
         signal: AbortSignal.timeout(30000),
       })
-      assert.equal(page.status, 200, 'Next.js home page')
+      assert.equal(page.status, 200, 'Web home page')
       assert.match(
         page.headers.get('content-type') ?? '',
         /text\/html/,
-        'Next.js must serve HTML',
+        'Web app must serve HTML',
       )
       const proxied = await fetch(webOrigin + '/api/health')
-      assert.equal(proxied.status, 200, 'Nest health through Next')
+      assert.equal(proxied.status, 200, 'Nest health through the web app')
       assert.ok(await proxied.json(), 'Expected a JSON readiness response')
       if (config.auth === 'none') {
         for (const route of ['/api/auth/get-session', '/api/me'])

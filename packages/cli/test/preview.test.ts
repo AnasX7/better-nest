@@ -23,8 +23,13 @@ async function workspace() {
     `#!/usr/bin/env node
 const fs = require('node:fs')
 const args = process.argv.slice(2)
-if (args[0] === 'view') console.log('12.0.15')
+if (args[0] === 'view') console.log(args[1] === 'nitro@latest' ? '3.0.261103-rc' : '12.0.15')
 else if (args[0] === '--version') console.log('11.0.0')
+else if (args.includes('tanstack')) {
+  for (const flag of ['--blank','--intent','--no-git','--no-install','nitro']) if (!args.includes(flag)) process.exit(2)
+  fs.mkdirSync('apps/web',{recursive:true})
+  fs.writeFileSync('apps/web/package.json',JSON.stringify({name:'web',scripts:{dev:'vite dev'},dependencies:{'@tanstack/react-start':'1',nitro:'3.0.260610-beta'}}))
+}
 else if (args.includes('create-next-app')) {
   if (!args.includes('--disable-git') || !args.includes('--skip-install') || !args.includes('--app')) process.exit(2)
   fs.mkdirSync('apps/web',{recursive:true})
@@ -72,7 +77,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 9,
+    recipeVersion: 10,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -772,7 +777,7 @@ it('refuses to resume an initializer while it still owns the stage', async () =>
   await writeFile(
     npm,
     original.replace(
-      "if (args[0] === 'view') console.log('12.0.15')",
+      "if (args[0] === 'view') console.log(args[1] === 'nitro@latest' ? '3.0.261103-rc' : '12.0.15')",
       `if (args[0] === 'view') { ${probe}; console.log('12.0.15') }`,
     ),
   )
@@ -864,4 +869,88 @@ it('keeps new and historical handoffs usable when the parent directory changes',
   expect(moved).toContain('../demo')
   expect(moved).toContain('node ../.better-nest-demo/verify.mjs')
   expect(moved).toContain('User note to keep.')
+})
+
+it.each(['better-auth', 'none'])(
+  'isolates the TanStack Start handoff with %s',
+  async (auth) => {
+    const root = await workspace()
+    const result = run(
+      root,
+      'demo',
+      '--setup',
+      'fullstack',
+      '--frontend',
+      'tanstack-start',
+      '--agent',
+      'cursor',
+      '--auth',
+      auth,
+      '--yes',
+    )
+    expect(result.status, result.stderr).toBe(0)
+    const guide = await readFile(
+      path.join(root, '.better-nest-demo/BUILD.md'),
+      'utf8',
+    )
+    expect(guide).toContain('TanStack CLI')
+    expect(guide).not.toMatch(/Next\.js|next-devtools|next\.config/)
+    expect(guide.includes('apps/web/src/routes/dashboard.tsx')).toBe(
+      auth === 'better-auth',
+    )
+    const web = JSON.parse(
+      await readFile(path.join(root, 'demo/apps/web/package.json'), 'utf8'),
+    )
+    expect(web.scripts['start:prod']).toBe('node .output/server/index.mjs')
+    expect(web.dependencies.nitro).toBe('3.0.261103-rc')
+    const settings = JSON.parse(
+      await readFile(
+        path.join(root, '.better-nest-demo/better-nest.json'),
+        'utf8',
+      ),
+    )
+    expect(settings.frontend).toBe('tanstack-start')
+    expect(settings.mcpServers).not.toHaveProperty('next_devtools')
+  },
+)
+
+it('keeps consecutive Start and Next projects isolated and rejects a standalone frontend', async () => {
+  const root = await workspace()
+  const invalid = run(
+    root,
+    'api',
+    '--setup',
+    'standalone',
+    '--frontend',
+    'tanstack-start',
+    '--yes',
+  )
+  expect(invalid.status).toBe(1)
+  expect(await readdir(root)).toEqual(['test-tools'])
+  for (const frontend of ['tanstack-start', 'next']) {
+    const result = run(
+      root,
+      frontend,
+      '--setup',
+      'fullstack',
+      '--frontend',
+      frontend,
+      '--agent',
+      'cursor',
+      '--yes',
+    )
+    expect(result.status, result.stderr).toBe(0)
+    const config = JSON.parse(
+      await readFile(path.join(root, frontend, '.cursor/mcp.json'), 'utf8'),
+    )
+    const guide = await readFile(
+      path.join(root, '.better-nest-' + frontend, 'BUILD.md'),
+      'utf8',
+    )
+    expect(Boolean(config.mcpServers.next_devtools)).toBe(frontend === 'next')
+    expect(guide.includes('apps/web/src/proxy.ts')).toBe(frontend === 'next')
+    expect(guide.includes('TanStack Intent')).toBe(
+      frontend === 'tanstack-start',
+    )
+  }
 })
