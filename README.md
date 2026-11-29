@@ -30,7 +30,7 @@ bun run build
 node packages/cli/dist/index.cjs preview my-api
 ```
 
-Choose Express, Fastify or native Node HTTP, choose Better Auth or no authentication, then choose Codex CLI or a manual handoff. The first recipe builds a standalone NestJS REST API with the selected HTTP adapter, Zod, PostgreSQL, Drizzle and npm. The CLI resolves the stable Nest CLI release, runs its standard ESM generator with tests, and installs the official project-local Nest skills. Selecting Better Auth adds its maintainer-published skills for authentication and email/password. The handoff includes the official documentation for environments where skill installation is unavailable. It writes the confirmed choices into the scaffold and places the Markdown instructions, official resources and verifier in `.better-nest-my-api/`. Open the project with your agent and point it at the printed `BUILD.md` to resume. Project-local MCP configuration is written for Codex, Claude Code and Cursor. Zod documentation is included by default. Better Auth documentation is included when selected.
+Choose Standalone Nest API or Full-stack Turborepo, select Express, Fastify or native Node HTTP, choose Better Auth or no authentication, then choose Codex CLI or a manual handoff. Both setups use Zod, PostgreSQL, Drizzle and npm. The CLI resolves the stable Nest CLI release, runs its standard ESM generator with tests, and installs the official project-local Nest skills. Selecting Better Auth adds its maintainer-published skills for authentication and email/password. The handoff includes the official documentation for environments where skill installation is unavailable. It writes the confirmed choices into the scaffold and places the Markdown instructions, official resources and verifier in `.better-nest-my-api/`. Open the project with your agent and point it at the printed `BUILD.md` to resume. Project-local MCP configuration is written for Codex, Claude Code and Cursor. Zod documentation is included by default. Better Auth documentation is included when selected.
 
 New projects keep Drizzle schemas in `src/database/schema/` and migrations in `drizzle/`. Selecting Better Auth adds `src/auth/` for the Nest integration, shared configuration and CLI entry point. Its generated tables live in `src/database/schema/auth.schema.ts`. The session example is `GET /me` on `AppController`. Auth-free projects expose the public root and health endpoints.
 
@@ -51,13 +51,15 @@ Run `bn verify` from the generated project or use the Node verifier included in 
 | Standalone Nest API                       | Available             | Express, Fastify or native Node HTTP with PostgreSQL, Drizzle, Zod and npm. Choose email/password sessions or no auth. |
 | Standalone Nest API + TanStack Router SPA | Available             | Deferred                                                                                                               |
 | Turborepo with only the Nest API          | Available             | Deferred                                                                                                               |
-| Turborepo with Next.js                    | Available             | Deferred                                                                                                               |
+| Turborepo with Next.js                    | Available             | Nest + Next.js App Router                                                                                              |
 | Turborepo with TanStack Start             | Available             | Deferred                                                                                                               |
 | Turborepo with TanStack Router SPA        | Available             | Deferred                                                                                                               |
 
 Docker/Compose and Husky are the selectable legacy add-ons. The preview configures documentation MCPs automatically. Its database verifier uses local Docker.
 
 On a local machine, build two fresh projects using the same CLI with `--auth better-auth` and `--auth none`. Run `bn verify` in each finished app. The verifier checks the selected dependencies, layout, database and routes, including the absence of auth in the plain API.
+
+For the full-stack setup run `bn preview my-app --setup fullstack`. The official initializers create Nest in `apps/api` and Next.js App Router in `apps/web`. The root owns npm workspaces, Turborepo, agent settings and the lockfile. Once the agent finishes, initialize the API environment, provision PostgreSQL and migrate as described in the generated README. From the root use `npm run dev` to start both apps or `npm run build && npm start` for production. Run `bn verify` from that same root to test the web-to-API connection and selected auth behavior.
 
 ## Legacy scaffolding options
 

@@ -24,6 +24,12 @@ async function workspace() {
 const fs = require('node:fs')
 const args = process.argv.slice(2)
 if (args[0] === 'view') console.log('12.0.15')
+else if (args[0] === '--version') console.log('11.0.0')
+else if (args.includes('create-next-app')) {
+  if (!args.includes('--disable-git') || !args.includes('--skip-install') || !args.includes('--app')) process.exit(2)
+  fs.mkdirSync('apps/web',{recursive:true})
+  fs.writeFileSync('apps/web/package.json',JSON.stringify({name:'web',scripts:{dev:'next dev'},dependencies:{next:'16.4.6'}}))
+}
 else if (args.includes('@nestjs/skills@latest') || args.includes('skills@latest')) process.exit(0)
 else {
   if (!args.includes('--package=@nestjs/cli@12.0.15') || !args.includes('--skip-install') || args.includes('--skip-tests')) process.exit(2)
@@ -375,3 +381,76 @@ it.each(['express', 'fastify', 'node'])(
     }
   },
 )
+
+it('keeps layout-specific workspaces, guidance and MCPs isolated across setups', async () => {
+  const root = await workspace()
+  for (const setup of ['fullstack', 'standalone']) {
+    const result = run(
+      root,
+      setup,
+      '--setup',
+      setup,
+      '--auth',
+      'none',
+      '--yes',
+      '--no-git',
+      '--no-install',
+    )
+    expect(result.status, result.stderr).toBe(0)
+    const project = path.join(root, setup)
+    const config = JSON.parse(
+      await readFile(path.join(project, 'better-nest.json'), 'utf8'),
+    )
+    const fullstack = setup === 'fullstack'
+    expect(config.arch).toBe(fullstack ? 'monorepo' : 'standalone')
+    expect(config.frontend).toBe(fullstack ? 'next' : 'none')
+    expect((await readdir(project)).includes('apps')).toBe(fullstack)
+    expect((await readdir(project)).includes('turbo.json')).toBe(fullstack)
+    const guide = await readFile(
+      path.join(root, '.better-nest-' + setup, 'BUILD.md'),
+      'utf8',
+    )
+    expect(guide.includes('Next CLI')).toBe(fullstack)
+    expect(guide.includes('mcp.better-auth.com')).toBe(false)
+    for (const file of ['.mcp.json', '.cursor/mcp.json', '.codex/config.toml'])
+      expect(
+        (await readFile(path.join(project, file), 'utf8')).includes(
+          'next-devtools-mcp',
+        ),
+      ).toBe(fullstack)
+    if (fullstack) {
+      const pkg = JSON.parse(
+        await readFile(path.join(project, 'package.json'), 'utf8'),
+      )
+      expect(pkg.workspaces).toEqual(['apps/api', 'apps/web'])
+      expect(pkg.scripts.dev).toBe('turbo run dev')
+      expect(await readdir(path.join(project, 'apps'))).toEqual(['api', 'web'])
+      const resumed = spawnSync(
+        'bun',
+        [cli, 'resume', setup, '--agent', 'manual'],
+        { cwd: root, encoding: 'utf8' },
+      )
+      expect(resumed.status, resumed.stderr).toBe(0)
+    }
+  }
+  expect(run(root, 'demo', '--setup', 'frontend-only', '--yes').status).toBe(1)
+})
+
+it('can retry the same workspace if Next initialization fails after Nest succeeds', async () => {
+  const root = await workspace()
+  const npm = path.join(root, 'test-tools', 'npm')
+  const working = await readFile(npm, 'utf8')
+  await writeFile(
+    npm,
+    working.replace(
+      "if (args[0] === 'view')",
+      "if (args.includes('create-next-app')) process.exit(2)\nif (args[0] === 'view')",
+    ),
+  )
+  const args = ['demo', '--setup', 'fullstack', '--yes']
+  expect(run(root, ...args).status).toBe(1)
+  expect(await readdir(root)).toEqual(['test-tools'])
+  await writeFile(npm, working)
+  const retry = run(root, ...args)
+  expect(retry.status, retry.stderr).toBe(0)
+})

@@ -18,6 +18,10 @@ import { scaffoldNest } from './nest-scaffold'
 import { httpOptions } from './http-adapters'
 
 const assets = path.resolve(__dirname, '../agent')
+const setupOptions = [
+  { value: 'standalone', label: 'Standalone Nest API' },
+  { value: 'fullstack', label: 'Full-stack Turborepo (Nest + Next.js)' },
+]
 const authOptions = [
   { value: 'better-auth', label: 'Better Auth (email and password)' },
   { value: 'none', label: 'None' },
@@ -40,9 +44,12 @@ function validateName(name: string) {
 export async function preview(args: string[]) {
   const cli = new Command('bn preview')
     .description(
-      'Create an agent handoff for the standalone NestJS and PostgreSQL stack',
+      'Create an agent handoff for a standalone API or full-stack Turborepo',
     )
     .argument('[projectName]')
+    .addOption(
+      new Option('--setup <setup>').choices(setupOptions.map((o) => o.value)),
+    )
     .addOption(
       new Option('--http <adapter>').choices(httpOptions.map((o) => o.value)),
     )
@@ -69,6 +76,7 @@ export async function preview(args: string[]) {
   if (!options.yes && !process.stdin.isTTY)
     throw new Error('Use --yes for noninteractive generation.')
   let projectName: string = cli.args[0] ?? 'my-nest-app'
+  let setup: string = options.setup ?? 'standalone'
   let http: string = options.http ?? stack.http
   let auth: string = options.auth ?? 'better-auth'
   let agent: string = options.agent ?? (options.yes ? 'manual' : 'codex')
@@ -84,6 +92,14 @@ export async function preview(args: string[]) {
       )
     const nameError = validateName(projectName)
     if (nameError) throw new Error(nameError)
+    if (!options.yes && !options.setup)
+      setup = answer(
+        await select({
+          message: 'Project setup',
+          options: setupOptions,
+          initialValue: setup,
+        }),
+      )
     if (!options.yes && !options.http)
       http = answer(
         await select({
@@ -113,7 +129,7 @@ export async function preview(args: string[]) {
       [
         projectName,
         [
-          stack.arch,
+          setupOptions.find((o) => o.value === setup)!.label,
           http,
           stack.api === 'none' ? 'REST' : stack.api,
           stack.validation,
@@ -125,7 +141,13 @@ export async function preview(args: string[]) {
       'Review your choices',
     )
     const actions = [{ value: 'build', label: 'Build project' }]
-    if (!cli.args[0] || !options.http || !options.auth || !options.agent)
+    if (
+      !cli.args[0] ||
+      !options.setup ||
+      !options.http ||
+      !options.auth ||
+      !options.agent
+    )
       actions.push({ value: 'edit', label: 'Edit choices' })
     actions.push({ value: 'cancel', label: 'Cancel' })
     const action = answer(
@@ -135,10 +157,12 @@ export async function preview(args: string[]) {
     if (action === 'cancel') return
   }
 
+  const fullstack = setup === 'fullstack'
   const config = {
-    recipeVersion: 4,
+    recipeVersion: fullstack ? 5 : 4,
     projectName,
     ...stack,
+    ...(fullstack ? { arch: 'monorepo', frontend: 'next' } : {}),
     http,
     auth,
     git: options.git,
@@ -147,6 +171,7 @@ export async function preview(args: string[]) {
   const target = path.resolve(projectName)
   const handoff = path.resolve(`.better-nest-${projectName}`)
   const recipes = ['build', http, stack.db + '-' + stack.orm]
+  if (fullstack) recipes.unshift('fullstack')
   if (auth === 'better-auth') recipes.push('better-auth')
   const instructions = await Promise.all(
     recipes.map((id) =>
@@ -209,6 +234,7 @@ export async function preview(args: string[]) {
       projectName,
       options.git,
       auth === 'better-auth' ? sources[auth]['Official skills'] : undefined,
+      fullstack,
     )
     console.log(`Scaffolded ${projectName} with @nestjs/cli@${version}.`)
   } catch (error) {
@@ -248,7 +274,7 @@ export async function resume(args: string[]) {
   ])
   if (
     saved.projectName !== projectName ||
-    ![1, 2, 3, 4].includes(saved.recipeVersion) ||
+    ![1, 2, 3, 4, 5].includes(saved.recipeVersion) ||
     !authOptions.some((o) => o.value === saved.auth) ||
     typeof saved.install !== 'boolean' ||
     !Object.keys(saved).every((key) =>

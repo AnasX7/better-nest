@@ -35,14 +35,14 @@ async function waitUntil(description, check) {
   throw new Error(`Timed out waiting for ${description}`)
 }
 
-async function checkSession(origin) {
+async function checkSession(origin, meRoute = '/me') {
   const request = (route, options) =>
     fetch(origin + route, {
       signal: AbortSignal.timeout(5000),
       redirect: 'error',
       ...options,
     })
-  assert.equal((await request('/me')).status, 401, 'anonymous GET /me')
+  assert.equal((await request(meRoute)).status, 401, 'anonymous GET /me')
   const email = `preview-${randomBytes(8).toString('hex')}@example.org`
   const password = randomBytes(24).toString('hex')
   const credentials = { email, password, name: 'Preview user' }
@@ -59,7 +59,7 @@ async function checkSession(origin) {
         .map((header) => header.split(';')[0])
         .join('; ')
       assert.ok(cookie, 'sign-in must issue a session cookie')
-      const me = await request('/me', { headers: { cookie } })
+      const me = await request(meRoute, { headers: { cookie } })
       assert.equal(me.status, 200, 'authenticated GET /me')
       assert.equal(
         (await me.json()).email,
@@ -80,7 +80,7 @@ async function verify() {
     }),
   )
   if (
-    ![1, 2, 3, 4].includes(config.recipeVersion) ||
+    ![1, 2, 3, 4, 5].includes(config.recipeVersion) ||
     config.pm !== 'npm' ||
     config.db !== 'postgres' ||
     !['better-auth', 'none'].includes(config.auth)
@@ -124,6 +124,8 @@ async function verify() {
       )
       delete stack.http
     }
+    if (config.recipeVersion === 5)
+      Object.assign(stack, { arch: 'monorepo', frontend: 'next' })
     for (const [key, value] of Object.entries(stack))
       assert.deepEqual(
         config[key],
@@ -144,7 +146,14 @@ async function verify() {
       filter(file) {
         const name = path.basename(file)
         return (
-          !['node_modules', '.git', 'dist', 'coverage'].includes(name) &&
+          ![
+            'node_modules',
+            '.git',
+            'dist',
+            'coverage',
+            '.next',
+            '.turbo',
+          ].includes(name) &&
           !name.endsWith('.tsbuildinfo') &&
           (!name.startsWith('.env') || name === '.env.example')
         )
@@ -177,6 +186,53 @@ async function migrationFiles(dir) {
 }
 
 async function exercise(config) {
+  const root = process.cwd()
+  const fullstack = config.recipeVersion === 5
+  if (fullstack) {
+    const pkg = JSON.parse(await readFile('package.json', 'utf8'))
+    const web = JSON.parse(await readFile('apps/web/package.json', 'utf8'))
+    assert.ok(
+      pkg.private &&
+        pkg.devDependencies?.turbo &&
+        pkg.scripts?.dev &&
+        pkg.scripts?.build &&
+        pkg.scripts?.start,
+      'Missing root Turborepo configuration',
+    )
+    assert.deepEqual(
+      (await readdir('apps')).sort(),
+      ['api', 'web'],
+      'Expected the API and web workspaces',
+    )
+    assert.ok(
+      web.dependencies?.next && web.dependencies?.react,
+      'Expected a Next.js web workspace',
+    )
+    if (config.auth === 'none')
+      assert.ok(
+        !web.dependencies['better-auth'] &&
+          !web.devDependencies?.['better-auth'],
+        'Unexpected web auth dependency',
+      )
+    for (const dir of ['.', 'apps/web', 'apps/api']) {
+      const files = await readdir(dir)
+      for (const lock of [
+        'pnpm-lock.yaml',
+        'yarn.lock',
+        'bun.lock',
+        'bun.lockb',
+        ...(dir === '.' ? [] : ['package-lock.json', '.git']),
+      ])
+        assert.ok(!files.includes(lock), 'Unexpected ' + dir + '/' + lock)
+    }
+    const lock = JSON.parse(await readFile('package-lock.json', 'utf8'))
+    for (const dir of ['apps/api', 'apps/web'])
+      assert.ok(
+        lock.packages?.[dir],
+        'Missing npm workspace in the root lockfile: ' + dir,
+      )
+    process.chdir('apps/api')
+  }
   const upstream = config.recipeVersion >= 2
   if (upstream) {
     const pkg = JSON.parse(await readFile('package.json', 'utf8'))
@@ -288,10 +344,15 @@ async function exercise(config) {
   }
 
   // npm is a command shim on Windows. Every argument here is a fixed CLI literal.
-  const runNpm = (args, env = process.env, stdio = 'inherit') => {
+  const runNpm = (
+    args,
+    env = process.env,
+    stdio = 'inherit',
+    cwd = process.cwd(),
+  ) => {
     if (process.platform === 'win32')
-      execFileSync('cmd.exe', ['/d', '/c', 'npm', ...args], { env, stdio })
-    else execFileSync('npm', args, { env, stdio })
+      execFileSync('cmd.exe', ['/d', '/c', 'npm', ...args], { env, stdio, cwd })
+    else execFileSync('npm', args, { env, stdio, cwd })
   }
   async function regenerateAuthSchema(file, env) {
     const schema = await readFile(file, 'utf8')
@@ -304,8 +365,13 @@ async function exercise(config) {
     )
   }
 
-  runNpm(['ci', '--strict-peer-deps', '--engine-strict'])
-  runNpm(['ls', '--all'], process.env, ['ignore', 'ignore', 'inherit'])
+  runNpm(
+    ['ci', '--strict-peer-deps', '--engine-strict'],
+    process.env,
+    'inherit',
+    root,
+  )
+  runNpm(['ls', '--all'], process.env, ['ignore', 'ignore', 'inherit'], root)
   if (upstream) {
     runNpm(['run', 'env:init'])
     const initial = await readFile('.env', 'utf8')
@@ -405,12 +471,14 @@ async function exercise(config) {
     assert.match(address, /^127\.0\.0\.1:\d+$/)
     const port = await availablePort()
     const origin = `http://127.0.0.1:${port}`
+    const webPort = fullstack ? await availablePort() : port
+    const webOrigin = `http://127.0.0.1:${webPort}`
     const env = {
       ...process.env,
       PORT: String(port),
       DATABASE_URL: `postgres://postgres:${password}@${address}/postgres`,
       BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
-      BETTER_AUTH_URL: origin,
+      BETTER_AUTH_URL: webOrigin,
     }
     let runtime = env
     if (upstream) {
@@ -434,13 +502,23 @@ async function exercise(config) {
         'Drizzle Kit generated migration changes',
       )
       runNpm(['run', 'lint'], runtime)
-      runNpm(['run', 'build'], runtime)
+      if (fullstack) {
+        runtime.API_ORIGIN = origin
+        runNpm(
+          ['run', 'lint', '--workspace', 'apps/web'],
+          runtime,
+          'inherit',
+          root,
+        )
+      }
+      runNpm(['run', 'build'], runtime, 'inherit', root)
       if (config.recipeVersion >= 3)
         execFileSync(
           'node',
           [
             '--env-file=.env',
             path.join(import.meta.dirname, 'check-layout.mjs'),
+            path.join(root, 'better-nest.json'),
           ],
           { env: runtime, stdio: 'inherit' },
         )
@@ -463,15 +541,17 @@ async function exercise(config) {
       Number(tableCount) > 0,
       'Migration did not create any application or migration tables',
     )
+    const startScript = fullstack ? 'start' : 'start:prod'
     const windows = process.platform === 'win32'
     app = upstream
       ? spawn(
           windows ? 'cmd.exe' : 'npm',
           windows
-            ? ['/d', '/c', 'npm', 'run', 'start:prod']
-            : ['run', 'start:prod'],
+            ? ['/d', '/c', 'npm', 'run', startScript]
+            : ['run', startScript],
           {
-            env: runtime,
+            cwd: root,
+            env: fullstack ? { ...runtime, PORT: String(webPort) } : runtime,
             detached: !windows,
             stdio: 'inherit',
           },
@@ -481,18 +561,21 @@ async function exercise(config) {
     app.on('error', (error) => {
       startError = error
     })
-    await waitUntil('GET /health', async () => {
-      if (startError) throw startError
-      if (app.exitCode !== null || app.signalCode)
-        throw new Error('Application exited before becoming healthy')
-      return fetch(origin + '/health', {
-        redirect: 'error',
-        signal: AbortSignal.timeout(1000),
-      }).then(
-        (response) => response.status === 200,
-        () => false,
-      )
-    })
+    async function waitForRoute(url) {
+      await waitUntil(url, async () => {
+        if (startError) throw startError
+        if (app.exitCode !== null || app.signalCode)
+          throw new Error('Application exited before becoming healthy')
+        return fetch(url, {
+          redirect: 'error',
+          signal: AbortSignal.timeout(1000),
+        }).then(
+          (response) => response.status === 200,
+          () => false,
+        )
+      })
+    }
+    await waitForRoute(origin + '/health')
     if (config.recipeVersion >= 3) {
       const getStatus = async (route) =>
         (
@@ -511,8 +594,31 @@ async function exercise(config) {
         )
       }
     }
+    if (fullstack) {
+      await waitForRoute(webOrigin + '/api/health')
+      const page = await fetch(webOrigin, {
+        signal: AbortSignal.timeout(30000),
+      })
+      assert.equal(page.status, 200, 'Next.js home page')
+      assert.match(
+        page.headers.get('content-type') ?? '',
+        /text\/html/,
+        'Next.js must serve HTML',
+      )
+      const proxied = await fetch(webOrigin + '/api/health')
+      assert.equal(proxied.status, 200, 'Nest health through Next')
+      assert.ok(await proxied.json(), 'Expected a JSON readiness response')
+      if (config.auth === 'none') {
+        for (const route of ['/api/auth/get-session', '/api/me'])
+          assert.equal(
+            (await fetch(webOrigin + route)).status,
+            404,
+            'Unexpected web route ' + route,
+          )
+      }
+    }
     if (config.auth === 'better-auth') {
-      const email = await checkSession(origin)
+      const email = await checkSession(webOrigin, fullstack ? '/api/me' : '/me')
       const rows = docker([
         'exec',
         container,
@@ -536,6 +642,15 @@ async function exercise(config) {
       offline.status >= 500,
       `GET /health returned ${offline.status} with PostgreSQL stopped`,
     )
+    if (fullstack) {
+      const response = await fetch(webOrigin + '/api/health', {
+        signal: AbortSignal.timeout(7000),
+      })
+      assert.ok(
+        response.status >= 500,
+        'Web readiness must reflect the API database outage',
+      )
+    }
     console.log(
       'Verified clean install, dependency tree, build, migration and database health' +
         (config.auth === 'better-auth'

@@ -32,5 +32,12 @@
   "node": {
     "Nest native Node adapter": "https://docs.nestjs.com/http/performance#node-adapter",
     "Node HTTP API": "https://nodejs.org/api/http.html"
+  },
+  "fullstack": {
+    "Next CLI": "https://nextjs.org/docs/app/api-reference/cli/create-next-app",
+    "Next rewrites": "https://nextjs.org/docs/app/api-reference/config/next-config-js/rewrites",
+    "Next developer MCP": "https://nextjs.org/docs/app/guides/mcp",
+    "Turborepo workspace structure": "https://turborepo.dev/docs/crafting-your-repository/structuring-a-repository",
+    "Turbo tasks": "https://turborepo.dev/docs/crafting-your-repository/configuring-tasks"
   }
 }

@@ -2,11 +2,14 @@ import { execFileSync } from 'node:child_process'
 import {
   appendFile,
   mkdtemp,
+  mkdir,
   readFile,
   rename,
+  rm,
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
+import { configureFullstack } from './fullstack-scaffold'
 import { writeProjectMcp } from './agent-tools'
 
 /** Stage the upstream starter before publishing anything in the user's directory. */
@@ -16,22 +19,30 @@ export async function scaffoldNest(
   projectName: string,
   git: boolean,
   authSkills?: string,
+  fullstack = false,
 ) {
   const stage = await mkdtemp(path.join(handoff, 'nest-'))
+  const api = fullstack ? path.join(stage, 'apps', 'api') : stage
+  if (fullstack) await mkdir(api, { recursive: true })
   const env = {
     ...process.env,
     CI: 'true',
     npm_config_engine_strict: 'true',
     npm_config_strict_peer_deps: 'true',
   }
-  const npm = (args: string[], capture: boolean) => {
+  const npm = (
+    args: string[],
+    capture: boolean,
+    cwd = stage,
+    overrides: NodeJS.ProcessEnv = {},
+  ) => {
     const windows = process.platform === 'win32'
     return execFileSync(
       windows ? 'cmd.exe' : 'npm',
       windows ? ['/d', '/c', 'npm', ...args] : args,
       {
-        cwd: stage,
-        env,
+        cwd,
+        env: { ...env, ...overrides },
         encoding: 'utf8',
         stdio: ['ignore', capture ? 'pipe' : 'inherit', 'inherit'],
       },
@@ -47,7 +58,7 @@ export async function scaffoldNest(
     '--',
     'nest',
     'new',
-    projectName,
+    fullstack ? 'api' : projectName,
     '--directory',
     '.',
     '--package-manager',
@@ -59,8 +70,8 @@ export async function scaffoldNest(
     '--no-interactive',
     '--skip-skills',
   ]
-  if (!git) args.push('--skip-git')
-  npm(args, false)
+  if (!git || fullstack) args.push('--skip-git')
+  npm(args, false, api)
   // The Nest CLI defers skills when --skip-install is used. Install project-local
   // guidance via the upstream command before the agent starts editing.
   try {
@@ -107,26 +118,69 @@ export async function scaffoldNest(
       )
     }
   }
-  const pkg = JSON.parse(
-    await readFile(path.join(stage, 'package.json'), 'utf8'),
-  )
+  const pkg = JSON.parse(await readFile(path.join(api, 'package.json'), 'utf8'))
   if (
-    pkg.name !== projectName ||
+    pkg.name !== (fullstack ? 'api' : projectName) ||
     !pkg.scripts?.test ||
     !pkg.scripts?.['test:e2e']
   )
     throw new Error(
       'The official Nest starter did not produce the expected project and test scripts.',
     )
+  if (fullstack) {
+    // Both initializers run inside the staging directory. Only the workspace root owns Git and the lockfile.
+    const prefs = await mkdtemp(path.join(handoff, 'next-preferences-'))
+    try {
+      npm(
+        [
+          'exec',
+          '--yes',
+          '--package=create-next-app@latest',
+          '--',
+          'create-next-app',
+          'apps/web',
+          '--yes',
+          '--ts',
+          '--app',
+          '--empty',
+          '--src-dir',
+          '--eslint',
+          '--use-npm',
+          '--skip-install',
+          '--disable-git',
+          '--no-agent-feedback',
+        ],
+        false,
+        stage,
+        { XDG_CONFIG_HOME: prefs, APPDATA: prefs },
+      )
+    } finally {
+      await rm(prefs, { recursive: true, force: true })
+    }
+    await configureFullstack(
+      stage,
+      projectName,
+      pkg,
+      npm(['view', 'turbo@latest', 'version'], true).trim(),
+      npm(['--version'], true).trim(),
+    )
+    if (git) execFileSync('git', ['init', '--quiet'], { cwd: stage })
+  }
   await appendFile(
     path.join(stage, '.gitignore'),
-    '\nnode_modules/\ndist/\n.env\n.env.*\n!.env.example\n*.tsbuildinfo\n',
+    (fullstack ? '\n.next/\n.turbo/' : '') +
+      '\nnode_modules/\ndist/\n.env\n.env.*\n!.env.example\n*.tsbuildinfo\n',
   )
   await writeFile(
     path.join(stage, 'better-nest.json'),
     await readFile(path.join(handoff, 'better-nest.json')),
   )
-  await writeProjectMcp(stage, authSkills ? 'better-auth' : 'none')
+  await writeProjectMcp(
+    stage,
+    authSkills ? 'better-auth' : 'none',
+    true,
+    fullstack,
+  )
   await rename(stage, target)
   return version
 }
