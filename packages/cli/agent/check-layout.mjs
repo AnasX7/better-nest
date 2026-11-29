@@ -44,6 +44,7 @@ else
       !source.includes('database/schema/auth.schema.ts'),
     'Unexpected auth feature or schema in an auth-free project',
   )
+if (withAuth && config.recipeVersion >= 7) required.push('auth/auth.service.ts')
 for (const file of required)
   assert.ok(source.includes(file), 'Missing src/' + file)
 for (const file of source.filter(
@@ -101,6 +102,42 @@ if (withAuth) {
     modules.includes(AuthModule),
     'AppModule must import the local AuthModule',
   )
+  if (config.recipeVersion >= 7) {
+    const { AuthService } = await compiled('auth/auth.service.js')
+    const { Test } = projectRequire('@nestjs/testing')
+    const { AuthService: BetterAuthService } = await import(
+      pathToFileURL(projectRequire.resolve('@thallesp/nestjs-better-auth')).href
+    )
+    // Resolve the service across a Nest module boundary, as a consumer would.
+    const consumer = Symbol('auth-consumer')
+    const fixture = await Test.createTestingModule({
+      imports: [AuthModule],
+      providers: [
+        {
+          provide: consumer,
+          inject: [AuthService],
+          useFactory: (auth) => auth,
+        },
+      ],
+    }).compile()
+    try {
+      const local = fixture.get(consumer)
+      const configured = fixture.get(BetterAuthService).instance
+      assert.equal(typeof configured.api.getSession, 'function')
+      assert.equal(
+        local.instance,
+        configured,
+        'AuthService must reuse the configured Better Auth instance',
+      )
+      assert.equal(
+        local.api,
+        configured.api,
+        'AuthService must expose the configured Better Auth API',
+      )
+    } finally {
+      await fixture.close()
+    }
+  }
   const generated = await compiled('database/schema/auth.schema.js')
   const schema = await compiled('database/schema/index.js')
   const exports = Object.entries(generated)

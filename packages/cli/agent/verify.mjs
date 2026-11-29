@@ -193,7 +193,7 @@ async function verify() {
         )
   }
   if (
-    ![1, 2, 3, 4, 5, 6].includes(config.recipeVersion) ||
+    ![1, 2, 3, 4, 5, 6, 7].includes(config.recipeVersion) ||
     config.pm !== 'npm' ||
     config.db !== 'postgres' ||
     !['better-auth', 'none'].includes(config.auth)
@@ -213,7 +213,7 @@ async function verify() {
     }
     if (
       config.recipeVersion === 5 ||
-      (config.recipeVersion === 6 && config.arch === 'monorepo')
+      (config.recipeVersion >= 6 && config.arch === 'monorepo')
     )
       Object.assign(stack, { arch: 'monorepo', frontend: 'next' })
     for (const [key, value] of Object.entries(stack))
