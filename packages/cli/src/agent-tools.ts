@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 
-export const nextDevtools = {
+const nextDevtools = {
   command: 'npx',
   args: ['-y', 'next-devtools-mcp@latest'],
 }
@@ -19,44 +19,56 @@ export async function documentationServers(auth: string, zod = true) {
   return servers
 }
 
-/** Called inside a new scaffold, before it is handed to an agent. */
+export const mcpFiles = {
+  codex: '.codex/config.toml',
+  claude: '.mcp.json',
+  cursor: '.cursor/mcp.json',
+} as const
+export type Client = keyof typeof mcpFiles | 'other'
+type Server = { url: string } | typeof nextDevtools
+export type Servers = Record<string, Server>
+
+export async function projectServers(
+  auth: string,
+  fullstack: boolean,
+  zod = true,
+) {
+  const servers: Servers = await documentationServers(auth, zod)
+  if (fullstack) servers.next_devtools = nextDevtools
+  return servers
+}
+
 export async function writeProjectMcp(
   dir: string,
-  auth: string,
-  zod = true,
-  fullstack = false,
+  client: Client,
+  servers: Servers,
 ) {
-  const servers = await documentationServers(auth, zod)
-  if (!Object.keys(servers).length) return
-  const claude = Object.fromEntries(
-    Object.entries(servers).map(([id, server]) => [
-      id,
-      { type: 'http', ...server },
-    ]),
-  )
-  const local = fullstack ? { next_devtools: nextDevtools } : {}
-  let toml = Object.entries(servers)
-    .map(
-      ([id, { url }]) => `[mcp_servers.${id}]\nurl = ${JSON.stringify(url)}\n`,
+  if (client === 'other' || !Object.keys(servers).length) return
+  const entries = Object.entries(servers)
+  let content: string
+  if (client === 'codex') {
+    content = entries
+      .map(([id, server]) =>
+        [
+          `[mcp_servers.${id}]`,
+          ...Object.entries(server).map(
+            ([key, value]) => `${key} = ${JSON.stringify(value)}`,
+          ),
+        ].join('\n'),
+      )
+      .join('\n\n')
+  } else {
+    const mcpServers = Object.fromEntries(
+      entries.map(([id, server]) => [
+        id,
+        client === 'claude' && 'url' in server
+          ? { type: 'http', ...server }
+          : server,
+      ]),
     )
-    .join('\n')
-  if (fullstack)
-    toml +=
-      '\n[mcp_servers.next_devtools]\ncommand = "npx"\nargs = ' +
-      JSON.stringify(nextDevtools.args) +
-      '\n'
-  await mkdir(path.join(dir, '.codex'), { recursive: true })
-  await mkdir(path.join(dir, '.cursor'), { recursive: true })
-  for (const [file, content] of [
-    ['.codex/config.toml', toml],
-    [
-      '.mcp.json',
-      JSON.stringify({ mcpServers: { ...claude, ...local } }, null, 2) + '\n',
-    ],
-    [
-      '.cursor/mcp.json',
-      JSON.stringify({ mcpServers: { ...servers, ...local } }, null, 2) + '\n',
-    ],
-  ])
-    await writeFile(path.join(dir, file), content, { flag: 'wx' })
+    content = JSON.stringify({ mcpServers }, null, 2)
+  }
+  const file = path.join(dir, mcpFiles[client])
+  await mkdir(path.dirname(file), { recursive: true })
+  await writeFile(file, content + '\n', { flag: 'wx' })
 }

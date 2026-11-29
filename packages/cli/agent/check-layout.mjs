@@ -12,7 +12,10 @@ const { MODULE_METADATA, METHOD_METADATA, PATH_METADATA } = projectRequire(
 )
 const { RequestMethod } = projectRequire('@nestjs/common')
 const config = JSON.parse(
-  await readFile(process.argv[2] ?? 'better-nest.json', 'utf8'),
+  await readFile(
+    process.argv[2] ?? new URL('./better-nest.json', import.meta.url),
+    'utf8',
+  ),
 )
 const withAuth = config.auth === 'better-auth'
 const source = (await readdir('src', { recursive: true })).map((file) =>

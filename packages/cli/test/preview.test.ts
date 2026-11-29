@@ -47,6 +47,9 @@ function run(root: string, ...args: string[]) {
     cwd: root,
     env: {
       ...process.env,
+      CODEX_THREAD_ID: '',
+      CLAUDECODE: '',
+      CURSOR_AGENT: '',
       PATH: path.join(root, 'test-tools') + path.delimiter + process.env.PATH,
     },
     encoding: 'utf8',
@@ -147,6 +150,9 @@ console.log(JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }))
       cwd: root,
       env: {
         ...process.env,
+        CODEX_THREAD_ID: '',
+        CLAUDECODE: '',
+        CURSOR_AGENT: '',
         PATH: [bin, path.join(root, 'test-tools'), process.env.PATH].join(
           path.delimiter,
         ),
@@ -206,7 +212,8 @@ it('preserves an existing empty target and permits a retry after upstream genera
   expect(await readdir(root)).not.toContain('.better-nest-demo')
   await writeFile(npm, working)
   expect(run(root, 'demo', '--yes').status).toBe(0)
-  expect(await readdir(target)).toContain('better-nest.json')
+  expect(await readdir(target)).toContain('package.json')
+  expect(await readdir(target)).not.toContain('better-nest.json')
 })
 
 it('resumes a saved preview manually and rejects conflicting project settings', async () => {
@@ -221,7 +228,12 @@ it('resumes a saved preview manually and rejects conflicting project settings', 
   )
   expect(result.stdout).toContain('Resume in place')
   const manifest = path.join(root, 'demo', 'better-nest.json')
-  const settings = JSON.parse(await readFile(manifest, 'utf8'))
+  const settings = JSON.parse(
+    await readFile(
+      path.join(root, '.better-nest-demo/better-nest.json'),
+      'utf8',
+    ),
+  )
   await writeFile(manifest, JSON.stringify({ ...settings, install: true }))
   const changed = invoke()
   expect(changed.status).toBe(1)
@@ -234,7 +246,7 @@ it('keeps legacy add-ons and retired generator commands out of preview projects'
   const root = await workspace()
   expect(run(root, 'demo', '--yes', '--auth', 'none').status).toBe(0)
   const project = path.join(root, 'demo')
-  const manifest = path.join(project, 'better-nest.json')
+  const manifest = path.join(root, '.better-nest-demo/better-nest.json')
   const before = await readFile(manifest, 'utf8')
   const files = await readdir(project)
   for (const command of [
@@ -338,9 +350,9 @@ it('builds each handoff from its own auth choice across successive runs', async 
       auth,
       addons: [],
     })
-    expect(
-      await readFile(path.join(root, name, 'better-nest.json'), 'utf8'),
-    ).toBe(saved)
+    expect(await readdir(path.join(root, name))).not.toContain(
+      'better-nest.json',
+    )
     expect(plan.includes('mcp.better-auth.com')).toBe(auth === 'better-auth')
     expect(plan.includes('Authentication is disabled.')).toBe(auth === 'none')
   }
@@ -351,12 +363,25 @@ it.each(['express', 'fastify', 'node'])(
   async (http) => {
     const root = await workspace()
     for (const auth of ['none', 'better-auth']) {
-      const result = run(root, auth, '--http', http, '--auth', auth, '--yes')
+      const result = run(
+        root,
+        auth,
+        '--http',
+        http,
+        '--auth',
+        auth,
+        '--agent',
+        'claude',
+        '--yes',
+      )
       expect(result.status, result.stderr).toBe(0)
       const project = path.join(root, auth)
       expect(
         JSON.parse(
-          await readFile(path.join(project, 'better-nest.json'), 'utf8'),
+          await readFile(
+            path.join(root, '.better-nest-' + auth, 'better-nest.json'),
+            'utf8',
+          ),
         ).http,
       ).toBe(http)
       const guide = await readFile(
@@ -367,17 +392,11 @@ it.each(['express', 'fastify', 'node'])(
         expect(guide.includes('http/performance#' + adapter + '-adapter')).toBe(
           http === adapter,
         )
-      for (const file of [
-        '.mcp.json',
-        '.cursor/mcp.json',
-        '.codex/config.toml',
-      ]) {
-        const config = await readFile(path.join(project, file), 'utf8')
-        expect(config).toContain('https://mcp.inkeep.com/zod/mcp')
-        expect(config.includes('https://mcp.better-auth.com/mcp')).toBe(
-          auth === 'better-auth',
-        )
-      }
+      const config = await readFile(path.join(project, '.mcp.json'), 'utf8')
+      expect(config).toContain('https://mcp.inkeep.com/zod/mcp')
+      expect(config.includes('https://mcp.better-auth.com/mcp')).toBe(
+        auth === 'better-auth',
+      )
     }
   },
 )
@@ -390,6 +409,8 @@ it('keeps layout-specific workspaces, guidance and MCPs isolated across setups',
       setup,
       '--setup',
       setup,
+      '--agent',
+      'cursor',
       '--auth',
       'none',
       '--yes',
@@ -399,7 +420,10 @@ it('keeps layout-specific workspaces, guidance and MCPs isolated across setups',
     expect(result.status, result.stderr).toBe(0)
     const project = path.join(root, setup)
     const config = JSON.parse(
-      await readFile(path.join(project, 'better-nest.json'), 'utf8'),
+      await readFile(
+        path.join(root, '.better-nest-' + setup, 'better-nest.json'),
+        'utf8',
+      ),
     )
     const fullstack = setup === 'fullstack'
     expect(config.arch).toBe(fullstack ? 'monorepo' : 'standalone')
@@ -412,12 +436,11 @@ it('keeps layout-specific workspaces, guidance and MCPs isolated across setups',
     )
     expect(guide.includes('Next CLI')).toBe(fullstack)
     expect(guide.includes('mcp.better-auth.com')).toBe(false)
-    for (const file of ['.mcp.json', '.cursor/mcp.json', '.codex/config.toml'])
-      expect(
-        (await readFile(path.join(project, file), 'utf8')).includes(
-          'next-devtools-mcp',
-        ),
-      ).toBe(fullstack)
+    expect(
+      (await readFile(path.join(project, '.cursor/mcp.json'), 'utf8')).includes(
+        'next-devtools-mcp',
+      ),
+    ).toBe(fullstack)
     if (fullstack) {
       const pkg = JSON.parse(
         await readFile(path.join(project, 'package.json'), 'utf8'),
@@ -453,4 +476,107 @@ it('can retry the same workspace if Next initialization fails after Nest succeed
   await writeFile(npm, working)
   const retry = run(root, ...args)
   expect(retry.status, retry.stderr).toBe(0)
+})
+
+it.each([
+  ['codex', '.codex/config.toml'],
+  ['claude', '.mcp.json'],
+  ['cursor', '.cursor/mcp.json'],
+  ['other', 'BUILD.md'],
+])(
+  'prepares a full-stack handoff specifically for %s',
+  async (agent, destination) => {
+    const root = await workspace()
+    const result = run(
+      root,
+      'demo',
+      '--setup',
+      'fullstack',
+      '--agent',
+      agent,
+      '--handoff',
+      '--yes',
+    )
+    expect(result.status, result.stderr).toBe(0)
+    const project = path.join(root, 'demo')
+    const handoff = path.join(root, '.better-nest-demo')
+    const guide = await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
+    expect(guide).toContain(destination)
+    expect(guide).toContain('next-devtools-mcp@latest')
+    expect(result.stdout).toContain(destination)
+    expect(await readdir(project)).not.toContain('better-nest.json')
+    for (const file of [
+      '.codex/config.toml',
+      '.mcp.json',
+      '.cursor/mcp.json',
+    ]) {
+      const contents = readFile(path.join(project, file), 'utf8')
+      if (file !== destination)
+        await expect(contents).rejects.toMatchObject({ code: 'ENOENT' })
+      else {
+        const config = await contents
+        expect(config).toContain('mcp.better-auth.com')
+        expect(config).toContain('next-devtools-mcp@latest')
+        if (agent === 'claude')
+          expect(JSON.parse(config).mcpServers.zod_docs.type).toBe('http')
+      }
+    }
+  },
+)
+
+it.each([
+  ['CODEX_THREAD_ID', 'session', '.codex/config.toml'],
+  ['CLAUDECODE', '1', '.mcp.json'],
+  ['CURSOR_AGENT', '1', '.cursor/mcp.json'],
+])(
+  'uses the active %s session without launching a nested agent',
+  async (key, value, file) => {
+    const root = await workspace()
+    const env = {
+      ...process.env,
+      CODEX_THREAD_ID: '',
+      CLAUDECODE: '',
+      CURSOR_AGENT: '',
+      [key]: value,
+      PATH: path.join(root, 'test-tools') + path.delimiter + process.env.PATH,
+    }
+    const result = spawnSync('bun', [cli, 'preview', 'demo', '--yes'], {
+      cwd: root,
+      env,
+      encoding: 'utf8',
+    })
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toContain(file)
+    const resumed = spawnSync('bun', [cli, 'resume', 'demo'], {
+      cwd: root,
+      env: { ...env, [key]: '' },
+      encoding: 'utf8',
+    })
+    expect(resumed.status, resumed.stderr).toBe(0)
+    expect(resumed.stdout).toContain('Resume in place')
+  },
+)
+
+it('resumes and verifies previews from before the client choice was recorded', async () => {
+  const root = await workspace()
+  expect(run(root, 'demo', '--yes').status).toBe(0)
+  const target = path.join(root, 'demo')
+  const handoff = path.join(root, '.better-nest-demo', 'better-nest.json')
+  const legacy = JSON.parse(await readFile(handoff, 'utf8'))
+  delete legacy.agent
+  delete legacy.handoffOnly
+  for (const file of [handoff, path.join(target, 'better-nest.json')])
+    await writeFile(file, JSON.stringify(legacy))
+  const result = spawnSync(
+    'bun',
+    [cli, 'resume', 'demo', '--agent', 'manual'],
+    { cwd: root, encoding: 'utf8' },
+  )
+  expect(result.status, result.stderr).toBe(0)
+  await rm(handoff)
+  const verified = spawnSync('bun', [cli, 'verify'], {
+    cwd: target,
+    encoding: 'utf8',
+  })
+  expect(verified.stderr).toContain('Missing npm script')
 })

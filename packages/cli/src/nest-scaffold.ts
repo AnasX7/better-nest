@@ -6,11 +6,10 @@ import {
   readFile,
   rename,
   rm,
-  writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
 import { configureFullstack } from './fullstack-scaffold'
-import { writeProjectMcp } from './agent-tools'
+import { writeProjectMcp, type Client, type Servers } from './agent-tools'
 
 /** Stage the upstream starter before publishing anything in the user's directory. */
 export async function scaffoldNest(
@@ -18,6 +17,8 @@ export async function scaffoldNest(
   target: string,
   projectName: string,
   git: boolean,
+  client: Client,
+  servers: Servers,
   authSkills?: string,
   fullstack = false,
 ) {
@@ -83,7 +84,7 @@ export async function scaffoldNest(
         '@nestjs/skills@latest',
         'add',
         '--agent',
-        'agents',
+        client === 'claude' ? 'claude' : 'agents',
       ],
       false,
     )
@@ -106,7 +107,11 @@ export async function scaffoldNest(
           'better-auth-best-practices',
           'email-and-password-best-practices',
           '--agent',
-          'codex',
+          client === 'claude'
+            ? 'claude-code'
+            : client === 'cursor'
+              ? 'cursor'
+              : 'codex',
           '--copy',
           '--yes',
         ],
@@ -171,16 +176,7 @@ export async function scaffoldNest(
     (fullstack ? '\n.next/\n.turbo/' : '') +
       '\nnode_modules/\ndist/\n.env\n.env.*\n!.env.example\n*.tsbuildinfo\n',
   )
-  await writeFile(
-    path.join(stage, 'better-nest.json'),
-    await readFile(path.join(handoff, 'better-nest.json')),
-  )
-  await writeProjectMcp(
-    stage,
-    authSkills ? 'better-auth' : 'none',
-    true,
-    fullstack,
-  )
+  await writeProjectMcp(stage, client, servers)
   await rename(stage, target)
   return version
 }

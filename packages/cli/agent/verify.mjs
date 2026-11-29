@@ -71,14 +71,48 @@ async function checkSession(origin, meRoute = '/me') {
   return email
 }
 
+async function readManifest(file) {
+  try {
+    return JSON.parse(await readFile(file, 'utf8'))
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+}
+
 async function verify() {
-  const config = JSON.parse(
-    await readFile('better-nest.json', 'utf8').catch(() => {
-      throw new Error(
-        'Run bn verify from the generated Better Nest preview project.',
-      )
-    }),
-  )
+  const project = process.cwd()
+  const projectName = path.basename(project)
+  const handoff = path.resolve('..', '.better-nest-' + projectName)
+  if (path.basename(import.meta.dirname).startsWith('.better-nest-'))
+    assert.equal(
+      import.meta.dirname,
+      handoff,
+      'Run this handoff verifier from its matching project.',
+    )
+  let manifest = path.join(handoff, 'better-nest.json')
+  const expected = await readManifest(manifest)
+  const legacyFile = path.join(project, 'better-nest.json')
+  const legacy = await readManifest(legacyFile)
+  if (!expected) manifest = legacyFile
+  const config = expected ?? legacy
+  if (!config || (!expected && config.agent))
+    throw new Error(
+      'Run bn verify from the generated Better Nest preview project with its saved handoff beside it.',
+    )
+  if (expected) {
+    assert.equal(
+      expected.projectName,
+      projectName,
+      'Project name differs from the confirmed handoff.',
+    )
+    if (legacy)
+      for (const key of Object.keys(expected))
+        assert.deepEqual(
+          legacy[key],
+          expected[key],
+          `Project settings differ from the confirmed handoff (${key}).`,
+        )
+  }
   if (
     ![1, 2, 3, 4, 5].includes(config.recipeVersion) ||
     config.pm !== 'npm' ||
@@ -86,32 +120,6 @@ async function verify() {
     !['better-auth', 'none'].includes(config.auth)
   )
     throw new Error('Unsupported Better Nest preview configuration.')
-
-  // The standalone verifier travels alongside the confirmed plan. The CLI can
-  // find the same plan beside a freshly scaffolded project.
-  const manifests = [
-    path.join(import.meta.dirname, 'better-nest.json'),
-    path.resolve(
-      '..',
-      '.better-nest-' + path.basename(process.cwd()),
-      'better-nest.json',
-    ),
-  ]
-  for (const file of new Set(manifests)) {
-    const original = await readFile(file, 'utf8').catch((error) => {
-      if (error.code !== 'ENOENT') throw error
-    })
-    if (original !== undefined) {
-      const expected = JSON.parse(original)
-      for (const key of Object.keys(expected))
-        assert.deepEqual(
-          config[key],
-          expected[key],
-          `Project settings differ from the confirmed handoff (${key}).`,
-        )
-      break
-    }
-  }
 
   if (config.recipeVersion >= 3) {
     const stack = JSON.parse(
@@ -133,7 +141,7 @@ async function verify() {
         'Unsupported standalone preview setting: ' + key,
       )
   }
-  if (config.recipeVersion === 1) return exercise(config)
+  if (config.recipeVersion === 1) return exercise(config, manifest)
 
   // Generator commands may rewrite source and migrations. Exercise a fresh
   // checkout without using, or modifying, the developer's local credentials.
@@ -160,7 +168,7 @@ async function verify() {
       },
     })
     process.chdir(checkout)
-    await exercise(config)
+    await exercise(config, manifest)
   } finally {
     process.chdir(source)
     await rm(scratch, { recursive: true, force: true })
@@ -185,7 +193,7 @@ async function migrationFiles(dir) {
   return files.sort()
 }
 
-async function exercise(config) {
+async function exercise(config, manifest) {
   const root = process.cwd()
   const fullstack = config.recipeVersion === 5
   if (fullstack) {
@@ -518,7 +526,7 @@ async function exercise(config) {
           [
             '--env-file=.env',
             path.join(import.meta.dirname, 'check-layout.mjs'),
-            path.join(root, 'better-nest.json'),
+            manifest,
           ],
           { env: runtime, stdio: 'inherit' },
         )

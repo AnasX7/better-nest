@@ -13,6 +13,23 @@ import { getInstallCommand } from '../utils/pm'
 export async function handleAddCommand(addonArg?: string): Promise<void> {
   intro(pc.bgCyan(pc.black(' better-nest add ')))
 
+  // A full-stack preview can be entered from either app workspace.
+  for (
+    let dir = process.cwd();
+    dir !== path.dirname(dir);
+    dir = path.dirname(dir)
+  ) {
+    const manifest = path.resolve(
+      dir,
+      '..',
+      '.better-nest-' + path.basename(dir),
+      'better-nest.json',
+    )
+    if (await fs.pathExists(manifest))
+      throw new Error(
+        'bn add is a legacy command. The preview has no selectable add-ons.',
+      )
+  }
   const rootPath = await findProjectRoot()
   if (!rootPath) {
     cancel(

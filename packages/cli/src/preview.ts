@@ -12,7 +12,13 @@ import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { isCancel, note, select, text } from '@clack/prompts'
 import { Command, Option } from 'commander'
-import { documentationServers } from './agent-tools'
+import {
+  documentationServers,
+  mcpFiles,
+  projectServers,
+  type Client,
+  type Servers,
+} from './agent-tools'
 import { scaffoldNest } from './nest-scaffold'
 
 import { httpOptions } from './http-adapters'
@@ -26,10 +32,22 @@ const authOptions = [
   { value: 'better-auth', label: 'Better Auth (email and password)' },
   { value: 'none', label: 'None' },
 ]
-const agentOptions = [
-  { value: 'codex', label: 'Open Codex CLI' },
-  { value: 'manual', label: 'Save instructions for my agent' },
+const agentOptions: { value: Client; label: string }[] = [
+  { value: 'codex', label: 'Codex' },
+  { value: 'claude', label: 'Claude Code' },
+  { value: 'cursor', label: 'Cursor' },
+  { value: 'other', label: 'Other agent' },
 ]
+const agentValues = [...agentOptions.map((option) => option.value), 'manual']
+
+function activeClient(): Client | undefined {
+  const clients = [
+    process.env.CODEX_THREAD_ID && 'codex',
+    process.env.CLAUDECODE === '1' && 'claude',
+    process.env.CURSOR_AGENT === '1' && 'cursor',
+  ].filter(Boolean)
+  if (clients.length === 1) return clients[0] as Client
+}
 
 function answer<T>(value: T | symbol): T {
   if (isCancel(value)) throw new Error('Preview cancelled.')
@@ -56,9 +74,8 @@ export async function preview(args: string[]) {
     .addOption(
       new Option('--auth <auth>').choices(authOptions.map((o) => o.value)),
     )
-    .addOption(
-      new Option('--agent <agent>').choices(agentOptions.map((o) => o.value)),
-    )
+    .addOption(new Option('--agent <agent>').choices(agentValues))
+    .option('--handoff', 'Prepare the selected client without launching it')
     .option('--no-git', 'Skip Git initialization')
     .option(
       '--no-install',
@@ -79,8 +96,23 @@ export async function preview(args: string[]) {
   let setup: string = options.setup ?? 'standalone'
   let http: string = options.http ?? stack.http
   let auth: string = options.auth ?? 'better-auth'
-  let agent: string = options.agent ?? (options.yes ? 'manual' : 'codex')
+  const detected = activeClient()
+  let agent: Client =
+    options.agent === 'manual'
+      ? 'other'
+      : (options.agent ?? detected ?? (options.yes ? 'other' : 'codex'))
+  let servers: Servers
+  let mcpSummary: string
   for (;;) {
+    if (!options.yes && !options.agent && !detected)
+      agent = answer(
+        await select({
+          message: 'Which agent will you use for this project?',
+          options: agentOptions,
+          initialValue: agent,
+        }),
+      )
+
     if (!options.yes && !cli.args[0])
       projectName = answer(
         await text({
@@ -116,14 +148,12 @@ export async function preview(args: string[]) {
           initialValue: auth,
         }),
       )
-    if (!options.yes && !options.agent)
-      agent = answer(
-        await select({
-          message: 'Build with',
-          options: agentOptions,
-          initialValue: agent,
-        }),
-      )
+    servers = await projectServers(auth, setup === 'fullstack')
+    const destination =
+      agent === 'other' ? 'BUILD.md (manual setup)' : mcpFiles[agent]
+    mcpSummary = `MCP servers: ${Object.keys(servers)
+      .map((id) => id.replaceAll('_', ' '))
+      .join(', ')} → ${destination}`
     if (options.yes) break
     note(
       [
@@ -137,6 +167,7 @@ export async function preview(args: string[]) {
           stack.pm,
         ].join(' · '),
         `Auth: ${auth} · Agent: ${agent} · Git: ${options.git} · Install: ${options.install}`,
+        mcpSummary,
       ].join('\n'),
       'Review your choices',
     )
@@ -146,7 +177,7 @@ export async function preview(args: string[]) {
       !options.setup ||
       !options.http ||
       !options.auth ||
-      !options.agent
+      (!options.agent && !detected)
     )
       actions.push({ value: 'edit', label: 'Edit choices' })
     actions.push({ value: 'cancel', label: 'Cancel' })
@@ -158,7 +189,12 @@ export async function preview(args: string[]) {
   }
 
   const fullstack = setup === 'fullstack'
+  const handoffOnly = Boolean(
+    options.handoff || detected === agent || agent !== 'codex',
+  )
   const config = {
+    agent,
+    handoffOnly,
     recipeVersion: fullstack ? 5 : 4,
     projectName,
     ...stack,
@@ -188,7 +224,17 @@ export async function preview(args: string[]) {
   const guide = [
     '# Better Nest build plan',
     `Project directory: ${JSON.stringify(target)}`,
-    'The official Nest CLI has already created this project and better-nest.json contains the confirmed settings.',
+    'Read the confirmed settings in better-nest.json beside this BUILD.md. The official starters are already in the project directory.',
+    `Agent: ${agent}. ${mcpSummary}`,
+    ...Object.entries(servers).map(
+      ([id, server]) =>
+        `- ${id}: ${'url' in server ? server.url : [server.command, ...server.args].join(' ')}`,
+    ),
+    ...(agent === 'other'
+      ? [
+          'Use these connection details with your client. Keep client configuration manual.',
+        ]
+      : []),
     ...instructions,
     ...(auth === 'none'
       ? [
@@ -233,10 +279,14 @@ export async function preview(args: string[]) {
       target,
       projectName,
       options.git,
+      agent,
+      servers,
       auth === 'better-auth' ? sources[auth]['Official skills'] : undefined,
       fullstack,
     )
-    console.log(`Scaffolded ${projectName} with @nestjs/cli@${version}.`)
+    console.log(
+      `Scaffolded ${projectName} with @nestjs/cli@${version}.\nAgent: ${agent} · ${mcpSummary}`,
+    )
   } catch (error) {
     await rm(handoff, { recursive: true, force: true })
     throw error
@@ -244,7 +294,7 @@ export async function preview(args: string[]) {
   return continueBuild(
     target,
     handoff,
-    agent,
+    !handoffOnly,
     auth,
     options.install,
     config.recipeVersion,
@@ -255,11 +305,8 @@ export async function resume(args: string[]) {
   const cli = new Command('bn resume')
     .description('Continue an existing preview from its parent directory')
     .argument('<projectName>')
-    .addOption(
-      new Option('--agent <agent>')
-        .choices(agentOptions.map((o) => o.value))
-        .default('codex'),
-    )
+    .option('--handoff', 'Print the saved handoff without launching a client')
+    .addOption(new Option('--agent <agent>').choices(agentValues))
     .parse(args, { from: 'user' })
   const [projectName] = cli.args
   const nameError = validateName(projectName)
@@ -268,26 +315,52 @@ export async function resume(args: string[]) {
   const handoff = path.resolve(`.better-nest-${projectName}`)
   const manifest = async (dir: string) =>
     JSON.parse(await readFile(path.join(dir, 'better-nest.json'), 'utf8'))
-  const [saved, current] = await Promise.all([
-    manifest(handoff),
-    manifest(target),
-  ])
+  const saved = await manifest(handoff)
+  const current = await manifest(target).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error
+    },
+  )
+  const pkg =
+    saved.agent &&
+    JSON.parse(await readFile(path.join(target, 'package.json'), 'utf8'))
   if (
     saved.projectName !== projectName ||
     ![1, 2, 3, 4, 5].includes(saved.recipeVersion) ||
     !authOptions.some((o) => o.value === saved.auth) ||
     typeof saved.install !== 'boolean' ||
-    !Object.keys(saved).every((key) =>
-      isDeepStrictEqual(saved[key], current[key]),
-    )
+    (saved.agent &&
+      (!agentOptions.some((o) => o.value === saved.agent) ||
+        pkg.name !== projectName)) ||
+    (!saved.agent && !current) ||
+    (current &&
+      !Object.keys(saved).every((key) =>
+        isDeepStrictEqual(saved[key], current[key]),
+      ))
   ) {
     throw new Error('The project does not match its saved Better Nest handoff.')
   }
+  const options = cli.opts()
+  if (
+    saved.agent &&
+    options.agent &&
+    options.agent !== 'manual' &&
+    options.agent !== saved.agent
+  )
+    throw new Error(
+      `The saved project is configured for ${saved.agent}. Use --handoff to continue manually.`,
+    )
+  const agent = options.agent ?? saved.agent ?? 'codex'
+  const launch =
+    agent === 'codex' &&
+    !options.handoff &&
+    activeClient() !== 'codex' &&
+    (Boolean(options.agent) || !saved.handoffOnly)
   await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
   return continueBuild(
     target,
     handoff,
-    cli.opts().agent,
+    launch,
     saved.auth,
     saved.install,
     saved.recipeVersion,
@@ -298,7 +371,7 @@ export async function resume(args: string[]) {
 async function continueBuild(
   target: string,
   handoff: string,
-  agent: string,
+  launchCodex: boolean,
   auth: string,
   install: boolean,
   recipeVersion: number,
@@ -313,7 +386,7 @@ async function continueBuild(
       : []),
   ].join(' ')
   console.log(`Project: ${target}\nAgent instructions: ${prompt}`)
-  if (agent === 'codex') {
+  if (launchCodex) {
     const launchArgs: string[] = []
     const servers = await documentationServers(auth, recipeVersion >= 4)
     for (const [id, { url }] of Object.entries(servers))

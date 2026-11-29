@@ -1,8 +1,8 @@
 ## Extend the official Nest workspace
 
-Better Nest ran the stable Nest CLI with its standard ESM starter, tests and official Nest skills. Open the existing files and better-nest.json. Preserve the scaffold, the chosen package manager and Git setting. Adapt the upstream unit and end-to-end tests to the selected HTTP adapter. Keep working npm test, test:e2e, lint, build, start:dev and start:prod scripts. Use Zod for actual request validation.
+Better Nest ran the stable Nest CLI with its standard ESM starter, tests and official Nest skills. Open the existing files and the confirmed handoff beside BUILD.md. Preserve the scaffold, the chosen package manager and Git setting. Adapt the upstream unit and end-to-end tests to the selected HTTP adapter. Keep working npm test, test:e2e, lint, build, start:dev and start:prod scripts. Use Zod for actual request validation.
 
-Start with the choices in better-nest.json. Remove starter dependencies for HTTP adapters you replaced. Keep only the selected workspace layout, lockfile, integration packages, settings and routes. Local Docker instructions for the database are independent of application add-ons.
+Use the choices saved beside BUILD.md throughout the build. Remove starter dependencies for HTTP adapters you replaced. Keep only the selected workspace layout, lockfile, integration packages, settings and routes. Local Docker instructions for the database are independent of application add-ons.
 
 Keep src/main.ts for HTTP bootstrap and src/app.module.ts for feature composition. Keep the public GET / example in src/app.controller.ts. Group health behavior and tests in src/health/health.module.ts, health.controller.ts and health.controller.spec.ts. Load and validate settings in src/config/env.ts. Generate new Nest modules and controllers with the installed Nest CLI schematics where applicable and adapt them to the project.
 
@@ -12,4 +12,4 @@ Provide .env.example with every required setting. Add and run an idempotent npm 
 
 For install=false resolve the lockfile with --package-lock-only --ignore-scripts, use temporary tool installations for code generation, leave project dependencies uninstalled, and report runtime checks pending. Otherwise run the supplied verifier and fix failures. Report the start command and actual results.
 
-Use the project-local MCP configuration for the selected libraries.
+Use the MCP connection details listed in this handoff for the selected client.
