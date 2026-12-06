@@ -1,0 +1,15 @@
+import type { NextConfig } from "next";
+
+const config: NextConfig = {
+  async rewrites() {
+    const origin = process.env.API_ORIGIN ?? "http://localhost:3001";
+    return [
+      { source: "/api/health", destination: origin + "/health" },
+{{#if sessions}}
+      { source: "/api/auth/:path*", destination: origin + "/api/auth/:path*" },
+      { source: "/api/me", destination: origin + "/me" },
+{{/if}}
+    ];
+  },
+};
+export default config;

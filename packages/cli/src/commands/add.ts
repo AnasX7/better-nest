@@ -25,9 +25,9 @@ export async function handleAddCommand(addonArg?: string): Promise<void> {
       .catch((error: NodeJS.ErrnoException) => {
         if (error.code !== 'ENOENT') throw error
       })
-    if (pkg?.betterNest === 'agent-first')
+    if (['fixed', 'agent-first'].includes(pkg?.betterNest))
       throw new Error(
-        'bn add is a legacy command. The preview has no selectable add-ons.',
+        'bn add is a legacy command. Choose API documentation while scaffolding this project.',
       )
   }
   const rootPath = await findProjectRoot()

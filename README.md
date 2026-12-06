@@ -3,7 +3,7 @@
 [![npm version](https://badge.fury.io/js/create-better-nest.svg)](https://www.npmjs.com/package/create-better-nest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A modular, type-safe CLI for scaffolding production-grade NestJS applications and Turborepo monorepos. Built with Express, Fastify or native Node, Drizzle ORM, Better Auth, and contract-first oRPC end-to-end type safety.
+Scaffold a NestJS API or a full-stack Turborepo using bundled templates or a coding agent.
 
 If you are looking to **scaffold a project**, run:
 
@@ -20,6 +20,19 @@ npx create-better-nest@latest
 
 ---
 
+## Scaffold modes
+
+`bn my-app` and `bn new my-app` use fixed templates bundled with the CLI. Use `bn my-app --mode agent` to build with official initializers and an agent. The Codex skill selects agent mode automatically. The existing `bn preview my-app` command also selects agent mode.
+
+Both modes offer the same stack choices: standalone API or full-stack Turborepo with Next.js or TanStack Start, Express/Fastify/native Node, PostgreSQL with Drizzle or Prisma 7, optional Better Auth, Zod or class-validator, optional Swagger UI or Scalar, npm/pnpm/Bun and Prettier or Oxfmt with Oxlint.
+
+```sh
+bn my-api --mode fixed --http node --orm prisma --docs swagger --yes
+bn my-app --mode agent --setup fullstack --frontend next
+```
+
+Fixed mode uses pinned direct dependencies, writes the selected manager’s lockfile, and sets up a local environment. See the generated README for migrations and startup. Use `--no-install` for a lockfile-only scaffold. In fixed mode, `--agent codex|claude|cursor` selects the client for project MCP configuration. Installed builds also add the upstream Nest skills and the skills for selected auth and ORM integrations. The v1 workflow is available via `bn legacy <name>`.
+
 ## Agent-first v2 preview
 
 From a checkout of this branch, install the workspace dependencies and build the CLI:
@@ -27,7 +40,9 @@ From a checkout of this branch, install the workspace dependencies and build the
 ```bash
 bun install --frozen-lockfile
 bun run build
-node packages/cli/dist/index.cjs preview my-api
+cd packages/cli
+npm link
+bn my-api --mode agent
 ```
 
 Choose Codex, Claude Code, Cursor or Other, then choose the setup, HTTP adapter, ORM and authentication. A recognized active agent session skips the client question. All preview setups use PostgreSQL and Oxlint. Choose Drizzle (default) or Prisma ORM 7 with `--orm drizzle|prisma`. Both support Better Auth. Choose npm (default), pnpm or Bun, Oxfmt (default) or Prettier, and Zod Standard Schema (default) or class-validator for HTTP requests. The API documentation add-on offers Swagger UI or Scalar at `/docs` with the schema at `/openapi.json`. Documentation is off by default. Nest Config validates the API environment at startup with the Zod schema in `src/config/env.validation.ts` and exposes the parsed object under `env`. The selected ORM and Better Auth CLI use the same schema. Better Nest runs the official initializers and installs Nest skills. Prisma projects also receive the Prisma CLI and Client skills. Selecting Better Auth adds its email/password and auth skills. During setup the agent reads the confirmed choices and build guide from the temporary, Git-ignored `.better-nest/` inside the app. The final setup check removes that entire directory. The root package.json identifies the agent-first workflow so legacy add-on commands can recognize a cloned project.
@@ -36,7 +51,7 @@ Drizzle projects keep schemas in `src/database/schema/` and migrations in `drizz
 
 For a scripted handoff, use `bn preview my-api --pm pnpm --formatter oxfmt --validation class-validator --docs scalar --auth better-auth --agent other --yes` with the built CLI on your PATH. Use `--no-git` to skip Git initialization or `--no-install` to leave install and runtime checks pending. Use `--agent codex --handoff` to configure Codex without launching it. Launching Codex requires an installed, signed-in CLI. Scripted launches use its configured execution permissions. The agent needs project write access and access to the npm registry and official sources. The manual handoff can resume a run blocked by local agent permissions.
 
-To start in the Codex app, run `bn skill install codex` once on the machine where Codex runs. Open a chat in the parent folder, type `/better-nest` and select the skill (or mention `$better-nest`). The agent reads the installed CLI's options with `bn preview --choices-json`, presents native choices when available, and builds in the same chat after one review. Keep `bn` on the agent's PATH. After a CLI upgrade, use `bn skill install codex --force` to refresh the installed skill.
+To start in the Codex app, run `bn skill install codex` once on the machine where Codex runs. Open a chat in the parent folder, type `/better-nest` and select the skill (or mention `$better-nest`). The agent reads the installed CLI's options with `bn --mode agent --choices-json`, presents native choices when available, and builds in the same chat after one review. Keep `bn` on the agent's PATH. After a CLI upgrade, use `bn skill install codex --force` to refresh the installed skill.
 
 For an agent-led setup, give your agent the packaged [Better Nest skill](packages/cli/agent/SKILL.md). It collects the same stack and tooling choices and then runs the same CLI. For a scripted native Node setup use `bn preview my-api --http node --auth better-auth --agent other --yes`. With native Node and Better Auth, Nest uses NodeAdapter and the integration uses Express body-parsing middleware. Fastify remains the default for scripted calls that omit `--http`.
 
@@ -108,7 +123,7 @@ The CLI automatically installs required dependencies using your detected package
 ## Legacy CLI flags
 
 ```bash
-bun create better-nest@latest my-app \
+bn legacy my-app \
   --arch monorepo \
   --frontend next \
   --api orpc \

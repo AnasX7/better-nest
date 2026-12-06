@@ -58,23 +58,23 @@ async function main() {
       'Better Nest resource generation was removed. Use nest generate inside your project.',
     )
   }
-  if (firstArg === 'new') {
-    process.argv.splice(2, 1)
-  }
+  if (firstArg !== 'legacy')
+    return preview(process.argv.slice(firstArg === 'new' ? 3 : 2), 'fixed')
+  process.argv.splice(2, 1)
 
   printBanner()
 
   program
-    .name('better-nest')
+    .name('bn legacy')
     .description(
       'Better-Nest CLI (bn) - Scaffold and develop production-grade NestJS applications\n\n' +
         'Commands & Developer Workflows:\n' +
-        '  bn [projectName]               Scaffold a project from a legacy template (default)\n' +
+        '  bn [projectName]               Scaffold from fixed v2 templates (default)\n' +
         '  bn preview [projectName]        Build with a coding agent (v2 preview)\n' +
         '  bn skill install codex          Install /better-nest for Codex\n' +
         '  bn resume <projectName>         Continue a saved preview handoff\n' +
         '  bn verify                       Run the one-time preview setup checks\n' +
-        '  bn new [projectName]           Scaffold a project from a legacy template\n' +
+        '  bn legacy [projectName]        Scaffold a project from a v1 template\n' +
         '  bn add <addon>                 Configure a legacy project addon (docker, husky)',
     )
     .argument('[projectName]', 'Name of the project')

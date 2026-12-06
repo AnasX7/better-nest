@@ -13,7 +13,12 @@ import {
 import path from 'node:path'
 import { quickstart } from './quickstart'
 import { configureFullstack } from './fullstack-scaffold'
-import { writeProjectMcp, type Client, type Servers } from './agent-tools'
+import {
+  installProjectSkills,
+  writeProjectMcp,
+  type Client,
+  type Servers,
+} from './agent-tools'
 
 export interface ScaffoldSettings {
   recipeVersion?: number
@@ -94,73 +99,9 @@ export async function scaffoldNest(
   ]
   if (!git || fullstack) args.push('--skip-git')
   npm(args, false, api)
-  // The Nest CLI defers skills when --skip-install is used. Install project-local
-  // guidance via the upstream command before the agent starts editing.
-  try {
-    npm(
-      [
-        'exec',
-        '--yes',
-        '--',
-        '@nestjs/skills@latest',
-        'add',
-        '--agent',
-        client === 'claude' ? 'claude' : 'agents',
-      ],
-      false,
-    )
-  } catch {
-    console.warn(
-      'Nest skill installation was unavailable. Use the official Nest docs in BUILD.md.',
-    )
-  }
-  const skillPacks = []
-  if (sessions)
-    skillPacks.push({
-      recipe: 'better-auth',
-      skills: [
-        'better-auth-best-practices',
-        'email-and-password-best-practices',
-      ],
-    })
-  if (settings.orm === 'prisma')
-    skillPacks.push({
-      recipe: 'postgres-prisma',
-      skills: ['prisma-cli', 'prisma-client-api'],
-    })
-  for (const pack of skillPacks) {
-    const sources = JSON.parse(
-      await readFile(path.resolve(__dirname, '../agent/sources.json'), 'utf8'),
-    )
-    try {
-      npm(
-        [
-          'exec',
-          '--yes',
-          '--',
-          'skills@latest',
-          'add',
-          sources[pack.recipe]['Official skills'],
-          '--skill',
-          ...pack.skills,
-          '--agent',
-          client === 'claude'
-            ? 'claude-code'
-            : client === 'other'
-              ? 'universal'
-              : client,
-          '--copy',
-          '--yes',
-        ],
-        false,
-      )
-    } catch {
-      console.warn(
-        pack.recipe +
-          ' skills were unavailable. The official skill pack and docs are linked in BUILD.md.',
-      )
-    }
-  }
+  await installProjectSkills(client, sessions, settings.orm, (args) =>
+    npm(args, false),
+  )
   const pkg = JSON.parse(await readFile(path.join(api, 'package.json'), 'utf8'))
   if (
     pkg.name !== (fullstack ? 'api' : projectName) ||

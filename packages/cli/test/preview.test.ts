@@ -25,6 +25,7 @@ async function workspace() {
 const fs = require('node:fs')
 const args = process.argv.slice(2)
 if (args[0] === 'view') console.log(args[1] === 'nitro@latest' ? '3.0.261103-rc' : '12.0.15')
+else if (args[0] === 'install' && args.includes('--package-lock-only')) fs.writeFileSync('package-lock.json','{}')
 else if (args[0] === '--version') console.log('11.0.0')
 else if (args.includes('tanstack')) {
   for (const flag of ['--blank','--intent','--no-git','--no-install','nitro']) if (!args.includes(flag)) process.exit(2)
@@ -55,7 +56,11 @@ else {
 }
 
 function run(root: string, ...args: string[]) {
-  return spawnSync('bun', [cli, 'preview', ...args], {
+  return runCli(root, 'preview', ...args)
+}
+
+function runCli(root: string, ...args: string[]) {
+  return spawnSync('bun', [cli, ...args], {
     cwd: root,
     env: {
       ...process.env,
@@ -1240,7 +1245,7 @@ it.each(['standalone', 'fullstack'])(
   'accepts confirmed skill choices for %s with closed stdin',
   async (setup) => {
     const root = await workspace()
-    const result = run(root, '--choices-json')
+    const result = runCli(root, '--mode', 'agent', '--choices-json')
     expect(result.status, result.stderr).toBe(0)
     expect(await readdir(root)).toEqual(['test-tools'])
     const catalog = JSON.parse(result.stdout)
@@ -1272,8 +1277,10 @@ it.each(['standalone', 'fullstack'])(
       '#!/bin/sh\nexit 71\n',
       { mode: 0o755 },
     )
-    const confirmed = run(
+    const confirmed = runCli(
       root,
+      '--mode',
+      'agent',
       'demo',
       '--agent',
       'codex',
@@ -1301,3 +1308,93 @@ it.each(['standalone', 'fullstack'])(
     })
   },
 )
+
+it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling choices', async () => {
+  const root = await workspace()
+  expect(JSON.parse(runCli(root, '--choices-json').stdout).fields).toEqual(
+    JSON.parse(runCli(root, '--mode', 'agent', '--choices-json').stdout).fields,
+  )
+  for (const [name, args] of [
+    [
+      'sessions',
+      [
+        '--setup',
+        'fullstack',
+        '--frontend',
+        'next',
+        '--http',
+        'node',
+        '--orm',
+        'prisma',
+        '--docs',
+        'swagger',
+      ],
+    ],
+    [
+      'plain',
+      [
+        '--mode',
+        'fixed',
+        '--auth',
+        'none',
+        '--http',
+        'express',
+        '--validation',
+        'class-validator',
+        '--formatter',
+        'prettier',
+      ],
+    ],
+    [
+      'start',
+      ['--frontend', 'tanstack-start', '--auth', 'none', '--docs', 'scalar'],
+    ],
+  ] as const) {
+    const result = runCli(
+      root,
+      name,
+      '--yes',
+      '--no-git',
+      '--no-install',
+      ...args,
+    )
+    expect(result.status, result.stderr).toBe(0)
+    const dir = path.join(root, name)
+    const api = name === 'plain' ? dir : path.join(dir, 'apps/api')
+    const rootFiles = await readdir(dir)
+    expect(rootFiles).toContain('package-lock.json')
+    expect(rootFiles).not.toContain('.better-nest')
+    expect(rootFiles).not.toContain('node_modules')
+    const pkg = JSON.parse(
+      await readFile(path.join(api, 'package.json'), 'utf8'),
+    )
+    const files = await readdir(path.join(api, 'src'))
+    expect(files.includes('auth')).toBe(name === 'sessions')
+    expect(
+      Object.keys(pkg.dependencies).filter((k) =>
+        k.startsWith('@nestjs/platform-'),
+      ),
+    ).toEqual([
+      '@nestjs/platform-' +
+        (name === 'sessions'
+          ? 'node'
+          : name === 'plain'
+            ? 'express'
+            : 'fastify'),
+    ])
+    expect('better-auth' in pkg.dependencies).toBe(name === 'sessions')
+    expect('drizzle-orm' in pkg.dependencies).toBe(name !== 'sessions')
+    expect('@prisma/client' in pkg.dependencies).toBe(name === 'sessions')
+    expect('class-validator' in pkg.dependencies).toBe(name === 'plain')
+    expect('prettier' in pkg.devDependencies).toBe(name === 'plain')
+    expect(rootFiles.includes('apps')).toBe(name !== 'plain')
+    if (name !== 'plain') {
+      const web = await readdir(path.join(dir, 'apps/web/src'))
+      expect(web.includes('proxy.ts')).toBe(name === 'sessions')
+      expect(web.includes('routes')).toBe(name === 'start')
+    }
+  }
+  const failed = runCli(root, 'plain', '--mode', 'fixed', '--yes')
+  expect(failed.status).toBe(1)
+  expect(failed.stderr).toContain('empty project directory')
+})

@@ -40,6 +40,7 @@
   "files": [
     "dist",
     "agent",
+    "fixed",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
@@ -60,6 +61,7 @@
     "commander": "^15.0.0",
     "fs-extra": "^11.4.0",
     "giget": "^3.3.1",
+    "handlebars": "4.7.9",
     "picocolors": "^1.1.1",
     "tsdown": "^0.20.3",
     "typescript": "^6.0.3",

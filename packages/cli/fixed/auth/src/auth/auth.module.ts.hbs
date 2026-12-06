@@ -1,0 +1,24 @@
+import { Module } from "@nestjs/common";
+import { AuthModule as BetterAuthModule } from "@thallesp/nestjs-better-auth";
+import { ConfigService } from "@nestjs/config";
+import type { Env } from "../config/env.validation.js";
+import { DatabaseModule } from "../database/database.module.js";
+import { {{provider}} } from "../database/{{providerFile}}.js";
+import { AuthService } from "./auth.service.js";
+import { createAuth } from "./auth.js";
+
+@Module({
+  providers: [AuthService],
+  exports: [AuthService],
+  imports: [
+    BetterAuthModule.forRootAsync({
+      imports: [DatabaseModule],
+      inject: [{{provider}}, ConfigService],
+      useFactory: (database: {{provider}}, config: ConfigService<{ env: Env }, true>) => {
+        const env = config.get("env", { infer: true });
+        return { auth: createAuth(database{{#unless prisma}}.db{{/unless}}, env) };
+      },
+    }),
+  ],
+})
+export class AuthModule {}

@@ -11,6 +11,8 @@ export async function configureFullstack(
   sessions: boolean,
   start = false,
   pm = 'npm',
+  mode = 'agent-first',
+  prisma = false,
 ) {
   const json = (file: string, value: unknown) =>
     writeFile(path.join(stage, file), JSON.stringify(value, null, 2) + '\n')
@@ -64,7 +66,7 @@ export async function configureFullstack(
   await json('apps/web/package.json', web)
   await json('package.json', {
     name: projectName,
-    betterNest: 'agent-first',
+    betterNest: mode,
     private: true,
     workspaces: ['apps/api', 'apps/web'],
     packageManager: pm + '@' + pmVersion,
@@ -98,6 +100,19 @@ export async function configureFullstack(
           : ['dist/**', '.next/**', '!.next/cache/**'],
         env: ['API_ORIGIN'],
       },
+      ...(prisma
+        ? {
+            '@app/api#build': {
+              dependsOn: ['^build'],
+              outputs: ['dist/**', 'src/database/generated/**'],
+              passThroughEnv: [
+                ...apiService.passThroughEnv,
+                'PRISMA_SCHEMA_ENGINE_BINARY',
+                'PRISMA_ENGINES_MIRROR',
+              ],
+            },
+          }
+        : {}),
       dev: service,
       'start:prod': service,
       '@app/api#start:prod': apiService,

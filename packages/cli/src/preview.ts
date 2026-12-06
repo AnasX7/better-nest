@@ -27,6 +27,7 @@ import { scaffoldNest, type ScaffoldSettings } from './nest-scaffold'
 import { checkInterruptedOwner, withScaffoldOwner } from './scaffold-owner'
 
 import { lockfileFor } from '../agent/package-manager.mjs'
+import { scaffoldFixed } from './fixed'
 import { httpOptions } from './http-adapters'
 
 const assets = path.resolve(__dirname, '../agent')
@@ -210,7 +211,10 @@ async function askChoice(
   )
 }
 
-export async function preview(args: string[]) {
+export async function preview(
+  args: string[],
+  defaultMode: 'fixed' | 'agent' = 'agent',
+) {
   const tooling = await toolingChoices()
   const stack = JSON.parse(
     await readFile(path.join(assets, 'standalone.json'), 'utf8'),
@@ -258,11 +262,21 @@ export async function preview(args: string[]) {
     ]),
   )
   const fields = { ...questions, ...toolFields }
-  const cli = new Command('bn preview')
+  const cli = new Command(defaultMode === 'fixed' ? 'bn' : 'bn preview')
     .description(
-      'Create an agent handoff for a standalone API or full-stack Turborepo',
+      'Create a Nest API or full-stack Turborepo. Use bn skill install codex to install the Codex skill.',
+    )
+    .addHelpText(
+      'after',
+      '\nCommands: bn skill install codex, bn resume <name>, bn verify, bn legacy <name>',
     )
     .argument('[projectName]')
+    .version('0.5.0')
+    .addOption(
+      new Option('--mode <mode>', 'Use bundled templates or an agent')
+        .choices(['fixed', 'agent'])
+        .default(defaultMode),
+    )
     .option(
       '--choices-json',
       'Print the preview choices and defaults, then exit',
@@ -278,10 +292,7 @@ export async function preview(args: string[]) {
       '--no-install',
       'Generate files and leave installation and checks pending',
     )
-    .option(
-      '-y, --yes',
-      'Accept defaults and skip prompts (manual handoff by default)',
-    )
+    .option('-y, --yes', 'Accept defaults and skip prompts')
   for (const [key, choice] of Object.entries(fields))
     cli.addOption(
       new Option('--' + key + ' <choice>', choice.message).choices(
@@ -290,6 +301,9 @@ export async function preview(args: string[]) {
     )
   cli.parse(args, { from: 'user' })
   const options = cli.opts()
+  const fixed = options.mode === 'fixed'
+  if (fixed && (options.handoff || options.fullVerify))
+    throw new Error('--handoff and --full-verify require --mode agent.')
   if (options.choicesJson) {
     console.log(
       JSON.stringify(
@@ -300,7 +314,14 @@ export async function preview(args: string[]) {
           flags: {
             git: { default: true, disable: '--no-git' },
             install: { default: true, disable: '--no-install' },
-            fullVerify: { enable: '--full-verify', defaultFor: 'fullstack' },
+            ...(fixed
+              ? {}
+              : {
+                  fullVerify: {
+                    enable: '--full-verify',
+                    defaultFor: 'fullstack',
+                  },
+                }),
           },
         },
         null,
@@ -342,7 +363,7 @@ export async function preview(args: string[]) {
     const nameError = validateName(projectName)
     if (nameError) throw new Error(nameError)
     if (await hasUnfinishedSetup(projectName)) {
-      if (options.yes)
+      if (options.yes || fixed)
         throw new Error(
           `Setup already exists for ${projectName}. Run bn resume ${projectName} to continue.`,
         )
@@ -370,7 +391,9 @@ export async function preview(args: string[]) {
     if (!options.yes && !options.agent && !detected && !askedAgent)
       agent = answer(
         await select({
-          message: 'Which agent will you use for this project?',
+          message: fixed
+            ? 'Which client should receive the project MCP configuration?'
+            : 'Which agent will you use for this project?',
           options: agentOptions,
           initialValue: agent,
         }),
@@ -403,7 +426,10 @@ export async function preview(args: string[]) {
     const serverNames = Object.keys(servers)
       .map((id) => id.replaceAll('_', ' '))
       .join(', ')
-    mcpSummary = `MCP servers: ${serverNames} → ${destination}. ${orm === 'prisma' ? 'Prisma' : 'Drizzle Kit'} MCP is conditional on the installed CLI.`
+    mcpSummary =
+      fixed && agent === 'other'
+        ? 'No agent-specific MCP configuration.'
+        : `MCP servers: ${serverNames} → ${destination}. ${orm === 'prisma' ? 'Prisma' : 'Drizzle Kit'} MCP is conditional on the installed CLI.`
     if (options.yes) break
     note(
       [
@@ -444,6 +470,24 @@ export async function preview(args: string[]) {
   }
 
   const fullstack = setup === 'fullstack'
+  if (fixed) {
+    return scaffoldFixed(path.resolve(projectName), {
+      projectName,
+      fullstack,
+      frontend,
+      http,
+      orm,
+      auth,
+      agent,
+      servers,
+      pm: selected.pm,
+      formatter: selected.formatter,
+      validation: selected.validation,
+      docs: selected.docs,
+      git: options.git,
+      install: options.install,
+    })
+  }
   const handoffOnly = Boolean(
     options.handoff || detected === agent || agent !== 'codex',
   )

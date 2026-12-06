@@ -1,0 +1,19 @@
+{{#if openapi}}
+import { setupOpenApi } from "./common/openapi/setup-openapi.js";
+{{/if}}
+import { NestFactory } from "@nestjs/core";
+import { {{adapter}}Adapter } from "@nestjs/platform-{{http}}";
+import { AppModule } from "./app.module.js";
+import { ConfigService } from "@nestjs/config";
+import type { Env } from "./config/env.validation.js";
+
+async function bootstrap() {
+  const app = await NestFactory.create(AppModule, new {{adapter}}Adapter(){{#if sessions}}, { bodyParser: false }{{/if}});
+{{#if openapi}}
+  setupOpenApi(app);
+{{/if}}
+  app.enableShutdownHooks();
+  const config = app.get<ConfigService<{ env: Env }, true>>(ConfigService);
+  await app.listen(config.get("env", { infer: true }).PORT, "0.0.0.0");
+}
+await bootstrap();

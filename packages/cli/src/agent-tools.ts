@@ -72,3 +72,71 @@ export async function writeProjectMcp(
   await mkdir(path.dirname(file), { recursive: true })
   await writeFile(file, content + '\n', { flag: 'wx' })
 }
+
+export async function installProjectSkills(
+  client: Client,
+  sessions: boolean,
+  orm: string | undefined,
+  npm: (args: string[]) => void,
+) {
+  try {
+    npm([
+      'exec',
+      '--yes',
+      '--',
+      '@nestjs/skills@latest',
+      'add',
+      '--agent',
+      client === 'claude' ? 'claude' : 'agents',
+    ])
+  } catch {
+    console.warn(
+      'Could not install the official Nest skills. See https://docs.nestjs.com.',
+    )
+  }
+  const skillPacks = []
+  if (sessions)
+    skillPacks.push({
+      recipe: 'better-auth',
+      skills: [
+        'better-auth-best-practices',
+        'email-and-password-best-practices',
+      ],
+    })
+  if (orm === 'prisma')
+    skillPacks.push({
+      recipe: 'postgres-prisma',
+      skills: ['prisma-cli', 'prisma-client-api'],
+    })
+  for (const pack of skillPacks) {
+    const sources = JSON.parse(
+      await readFile(path.resolve(__dirname, '../agent/sources.json'), 'utf8'),
+    )
+    try {
+      npm([
+        'exec',
+        '--yes',
+        '--',
+        'skills@latest',
+        'add',
+        sources[pack.recipe]['Official skills'],
+        '--skill',
+        ...pack.skills,
+        '--agent',
+        client === 'claude'
+          ? 'claude-code'
+          : client === 'other'
+            ? 'universal'
+            : client,
+        '--copy',
+        '--yes',
+      ])
+    } catch {
+      console.warn(
+        pack.recipe +
+          ' skills were unavailable. See ' +
+          sources[pack.recipe]['Official skills'],
+      )
+    }
+  }
+}

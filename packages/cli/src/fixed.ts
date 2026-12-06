@@ -1,0 +1,364 @@
+import { execFileSync } from 'node:child_process'
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  writeFile,
+} from 'node:fs/promises'
+import path from 'node:path'
+import Handlebars from 'handlebars'
+import { configureFullstack } from './fullstack-scaffold'
+import {
+  installProjectSkills,
+  writeProjectMcp,
+  type Client,
+  type Servers,
+} from './agent-tools'
+import { quickstart } from './quickstart'
+
+interface FixedStack {
+  projectName: string
+  fullstack: boolean
+  frontend: string
+  http: string
+  orm: string
+  auth: string
+  agent: Client
+  servers: Servers
+  pm: string
+  formatter: string
+  validation: string
+  docs: string
+  git: boolean
+  install: boolean
+}
+
+const templates = path.resolve(__dirname, '../fixed')
+
+async function render(
+  source: string,
+  dest: string,
+  context: Record<string, string | boolean>,
+) {
+  await mkdir(dest, { recursive: true })
+  for (const entry of await readdir(source, { withFileTypes: true })) {
+    const input = path.join(source, entry.name)
+    const output = path.join(
+      dest,
+      entry.name
+        .replace(/\.hbs$/, '')
+        .replace(/^env\.example$/, '.env.example'),
+    )
+    if (entry.isDirectory()) await render(input, output, context)
+    else if (entry.name.endsWith('.hbs')) {
+      const template = Handlebars.compile(await readFile(input, 'utf8'), {
+        noEscape: true,
+        strict: true,
+      })
+      await writeFile(output, template(context))
+    } else await copyFile(input, output)
+  }
+}
+
+export async function scaffoldFixed(target: string, stack: FixedStack) {
+  const { pm, formatter, http, fullstack, projectName } = stack
+  const sessions = stack.auth === 'better-auth'
+  const prisma = stack.orm === 'prisma'
+  const start = stack.frontend === 'tanstack-start'
+  const openapi = stack.docs !== 'none'
+  const zod = stack.validation === 'zod'
+  const context = {
+    sessions,
+    prisma,
+    fullstack,
+    zod,
+    http,
+    openapi,
+    express: http === 'express',
+    adapter: { express: 'Express', fastify: 'Fastify', node: 'Node' }[http]!,
+    provider: prisma ? 'PrismaService' : 'Database',
+    providerFile: prisma ? 'prisma.service' : 'database',
+    port: fullstack ? '3001' : '3000',
+  }
+  const versions: Record<string, string> = JSON.parse(
+    await readFile(path.join(templates, 'versions.json'), 'utf8'),
+  )
+  const deps = (...names: string[]) =>
+    Object.fromEntries(
+      names.map((name) => {
+        if (!versions[name])
+          throw new Error('Missing fixed version for ' + name)
+        return [name, versions[name]]
+      }),
+    )
+  const stage = await mkdtemp(target + '.setup-')
+  const api = fullstack ? path.join(stage, 'apps/api') : stage
+  const web = path.join(stage, 'apps/web')
+  const json = (dir: string, name: string, data: unknown) =>
+    writeFile(path.join(dir, name), JSON.stringify(data, null, 2) + '\n')
+  const run = (command: string, args: string[], cwd = stage) =>
+    execFileSync(command, args, {
+      cwd,
+      stdio: 'inherit',
+      shell: process.platform === 'win32' && command !== process.execPath,
+    })
+  const authVariant = sessions ? 'auth' : 'plain'
+  const tooling = (sources: string) => ({
+    lint: 'oxlint ' + sources,
+    format: formatter + ' --write ' + sources,
+    'format:check': formatter + ' --check ' + sources,
+  })
+  try {
+    const pmVersion = execFileSync(pm, ['--version'], {
+      encoding: 'utf8',
+      shell: process.platform === 'win32',
+    }).trim()
+    const manager = pm + '@' + pmVersion
+    for (const layer of [
+      'api',
+      stack.orm,
+      stack.orm + '-' + authVariant,
+      ...(sessions ? ['auth'] : []),
+      ...(openapi ? [stack.docs] : []),
+    ])
+      await render(path.join(templates, layer), api, context)
+    const gen = 'prisma generate --config prisma7.config.ts'
+    const generateFirst = prisma ? gen + ' && ' : ''
+    const pkg = {
+      name: projectName,
+      private: true,
+      type: 'module',
+      version: '0.1.0',
+      ...(fullstack ? {} : { packageManager: manager, betterNest: 'fixed' }),
+      scripts: {
+        build: generateFirst + 'nest build',
+        'start:dev': generateFirst + 'nest start --watch',
+        'start:prod': 'node dist/main.js',
+        ...tooling('src test'),
+        test: 'vitest run',
+        'test:e2e': 'vitest run --config vitest.config.e2e.ts',
+        'env:init': 'node scripts/init-env.mjs',
+        'db:generate': prisma ? gen : 'drizzle-kit generate',
+        'db:migrate': prisma
+          ? 'prisma migrate deploy --config prisma7.config.ts'
+          : 'drizzle-kit migrate',
+        ...(prisma
+          ? {
+              'db:check':
+                'prisma migrate diff --config prisma7.config.ts --from-config-datasource --to-schema prisma --exit-code',
+            }
+          : {}),
+        ...(sessions
+          ? {
+              'auth:generate': prisma
+                ? gen + ' && node scripts/generate-auth.mjs && ' + gen
+                : 'auth generate --config src/auth/auth.cli.ts --output src/database/schema/auth.schema.ts --yes',
+            }
+          : {}),
+      },
+      dependencies: deps(
+        '@nestjs/common',
+        '@nestjs/core',
+        '@nestjs/config',
+        '@nestjs/platform-' + http,
+        'pg',
+        'reflect-metadata',
+        'rxjs',
+        'zod',
+        ...(prisma
+          ? ['@prisma/client', '@prisma/adapter-pg']
+          : ['drizzle-orm']),
+        ...(sessions
+          ? [
+              'better-auth',
+              '@thallesp/nestjs-better-auth',
+              ...(http === 'node' ? ['express'] : []),
+            ]
+          : []),
+        ...(!zod ? ['class-transformer', 'class-validator'] : []),
+        ...(openapi ? ['@nestjs/swagger'] : []),
+        ...(stack.docs === 'scalar' ? ['@scalar/nestjs-api-reference'] : []),
+        ...(http === 'fastify' && stack.docs === 'swagger'
+          ? ['@fastify/static']
+          : []),
+      ),
+      devDependencies: deps(
+        '@nestjs/cli',
+        '@nestjs/schematics',
+        '@nestjs/testing',
+        '@types/pg',
+        '@types/node',
+        'typescript',
+        'vitest',
+        'vite',
+        'oxlint',
+        formatter,
+        prisma ? 'prisma' : 'drizzle-kit',
+        ...(sessions ? ['auth'] : []),
+      ),
+    }
+    await json(api, 'package.json', pkg)
+    if (fullstack) {
+      for (const layer of [stack.frontend, stack.frontend + '-' + authVariant])
+        await render(path.join(templates, layer), web, context)
+      await json(web, 'package.json', {
+        name: '@app/web',
+        type: 'module',
+        private: true,
+        scripts: {
+          dev: start ? 'vite dev --port 3000' : 'next dev',
+          build: start ? 'vite build && tsc --noEmit' : 'next build',
+          ...tooling('src'),
+        },
+        dependencies: deps(
+          'react',
+          'react-dom',
+          ...(start
+            ? ['@tanstack/react-start', '@tanstack/react-router', 'nitro']
+            : ['next']),
+          ...(sessions ? ['better-auth'] : []),
+        ),
+        devDependencies: deps(
+          '@types/react',
+          '@types/react-dom',
+          '@types/node',
+          'typescript',
+          'oxlint',
+          formatter,
+          ...(start ? ['vite', '@vitejs/plugin-react'] : []),
+        ),
+      })
+      await configureFullstack(
+        stage,
+        projectName,
+        pkg,
+        versions.turbo,
+        pmVersion,
+        sessions,
+        start,
+        pm,
+        'fixed',
+        prisma,
+      )
+    }
+    for (const dir of fullstack ? [api, web] : [api]) {
+      const ignore =
+        dir === web
+          ? start
+            ? ['src/routeTree.gen.ts']
+            : []
+          : prisma
+            ? ['src/database/generated/**']
+            : sessions
+              ? ['src/database/schema/auth.schema.ts']
+              : []
+      await json(dir, '.oxlintrc.json', { ignorePatterns: ignore })
+      if (formatter === 'oxfmt')
+        await json(dir, '.oxfmtrc.json', { ignorePatterns: ignore })
+      else {
+        await json(dir, '.prettierrc', {})
+        await writeFile(
+          path.join(dir, '.prettierignore'),
+          ignore.join('\n') + '\n',
+        )
+      }
+    }
+    if (pm === 'pnpm')
+      await writeFile(
+        path.join(stage, 'pnpm-workspace.yaml'),
+        (fullstack ? "packages:\n  - 'apps/*'\n" : '') +
+          "allowBuilds:\n  esbuild: true\n  '@scarf/scarf': false\n" +
+          (prisma ? "  '@prisma/engines': true\n  prisma: true\n" : '') +
+          (fullstack && !start ? '  sharp: true\n' : ''),
+      )
+    await writeFile(
+      path.join(stage, '.gitignore'),
+      'node_modules/\ndist/\ncoverage/\n.env\n.env.*\n!.env.example\n*.tsbuildinfo\n' +
+        (prisma
+          ? (fullstack ? 'apps/api/' : '') + 'src/database/generated/\n'
+          : '') +
+        (fullstack
+          ? '.turbo/\n' +
+            (start ? '.output/\n.nitro/\n.tanstack/\n' : '.next/\n')
+          : ''),
+    )
+    await writeFile(
+      path.join(stage, 'README.md'),
+      quickstart(projectName, fullstack, sessions, start, pm),
+    )
+    const servers = { ...stack.servers }
+    if (prisma) {
+      const args =
+        pm === 'npm'
+          ? [
+              'exec',
+              '--offline',
+              ...(fullstack ? ['--workspace', '@app/api'] : []),
+              '--',
+              'prisma',
+              'mcp',
+            ]
+          : pm === 'pnpm'
+            ? [
+                ...(fullstack ? ['--dir', 'apps/api'] : []),
+                'exec',
+                'prisma',
+                'mcp',
+              ]
+            : [
+                'run',
+                ...(fullstack ? ['--cwd', 'apps/api'] : []),
+                'prisma',
+                'mcp',
+              ]
+      servers.prisma = { command: pm, args }
+    }
+    await writeProjectMcp(stage, stack.agent, servers)
+    run(pm, [
+      'install',
+      ...(stack.install
+        ? []
+        : [
+            pm === 'npm' ? '--package-lock-only' : '--lockfile-only',
+            '--ignore-scripts',
+          ]),
+    ])
+    run(process.execPath, ['scripts/init-env.mjs'], api)
+    if (stack.install) {
+      await installProjectSkills(stack.agent, sessions, stack.orm, (args) =>
+        run('npm', args),
+      )
+      if (fullstack && start) {
+        try {
+          run(
+            'npm',
+            ['exec', '--yes', '--', '@tanstack/intent', 'install', '--map'],
+            web,
+          )
+        } catch {
+          console.warn(
+            'TanStack skill setup was unavailable. Run npx @tanstack/intent install --map in apps/web to retry.',
+          )
+        }
+      }
+      if (prisma) run(pm, ['run', 'db:generate'], api)
+      for (const dir of fullstack ? [api, web] : [api])
+        run(pm, ['run', 'format'], dir)
+    }
+    if (stack.git) run('git', ['init', '--quiet'])
+    await rename(stage, target)
+    console.log(
+      'Created ' +
+        projectName +
+        ' from fixed templates. See ' +
+        path.join(target, 'README.md') +
+        ' to run it.',
+    )
+  } finally {
+    await rm(stage, { recursive: true, force: true })
+  }
+}

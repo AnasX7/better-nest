@@ -1,0 +1,26 @@
+import { ConfigModule } from "@nestjs/config";
+import { envSchema } from "./config/env.validation.js";
+import { Module, {{#if zod}}StandardSchemaValidationPipe{{else}}ValidationPipe{{/if}} } from "@nestjs/common";
+import { APP_PIPE } from "@nestjs/core";
+import { AppController } from "./app.controller.js";
+import { AppService } from "./app.service.js";
+{{#if sessions}}
+import { AuthModule } from "./auth/auth.module.js";
+{{/if}}
+import { HealthModule } from "./health/health.module.js";
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+      validationSchema: envSchema.transform((env) => ({ env })),
+    }),
+{{#if sessions}}
+    AuthModule,
+{{/if}}
+    HealthModule,
+  ],
+  controllers: [AppController],
+  providers: [AppService, { provide: APP_PIPE, {{#if zod}}useClass: StandardSchemaValidationPipe{{else}}useValue: new ValidationPipe({transform:true,whitelist:true,forbidNonWhitelisted:true}){{/if}} }],
+})
+export class AppModule {}
