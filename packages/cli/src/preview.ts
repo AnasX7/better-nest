@@ -197,31 +197,75 @@ async function recoverScaffold(
   })
 }
 
+async function askChoice(
+  field: { message: string; options: { label: string; value: string }[] },
+  initialValue: string,
+) {
+  return answer(
+    await select({
+      message: field.message,
+      options: field.options,
+      initialValue,
+    }),
+  )
+}
+
 export async function preview(args: string[]) {
   const tooling = await toolingChoices()
+  const stack = JSON.parse(
+    await readFile(path.join(assets, 'standalone.json'), 'utf8'),
+  )
+  const projectNameDefault = 'my-nest-app'
+  const questions = {
+    setup: {
+      message: 'Project setup',
+      default: 'standalone',
+      options: setupOptions,
+    },
+    frontend: {
+      message: 'Web framework',
+      default: 'next',
+      options: frontendOptions,
+      when: { setup: 'fullstack' },
+    },
+    http: {
+      message: 'HTTP adapter',
+      default: stack.http as string,
+      options: httpOptions,
+    },
+    orm: {
+      message: 'PostgreSQL ORM',
+      default: stack.orm as string,
+      options: ormOptions,
+    },
+    auth: {
+      message: 'Authentication',
+      default: 'better-auth',
+      options: authOptions,
+    },
+  }
+  const toolFields = Object.fromEntries(
+    Object.entries(tooling).map(([key, choice]) => [
+      key,
+      {
+        message: choice.message,
+        default: choice.default,
+        options: Object.entries(choice.options).map(([value, { label }]) => ({
+          value,
+          label,
+        })),
+      },
+    ]),
+  )
+  const fields = { ...questions, ...toolFields }
   const cli = new Command('bn preview')
     .description(
       'Create an agent handoff for a standalone API or full-stack Turborepo',
     )
     .argument('[projectName]')
-    .addOption(
-      new Option('--setup <setup>').choices(setupOptions.map((o) => o.value)),
-    )
-    .addOption(
-      new Option('--frontend <framework>').choices(
-        frontendOptions.map((o) => o.value),
-      ),
-    )
-    .addOption(
-      new Option('--http <adapter>').choices(httpOptions.map((o) => o.value)),
-    )
-    .addOption(
-      new Option('--orm <orm>', 'PostgreSQL ORM').choices(
-        ormOptions.map((o) => o.value),
-      ),
-    )
-    .addOption(
-      new Option('--auth <auth>').choices(authOptions.map((o) => o.value)),
+    .option(
+      '--choices-json',
+      'Print the preview choices and defaults, then exit',
     )
     .addOption(new Option('--agent <agent>').choices(agentValues))
     .option(
@@ -238,26 +282,42 @@ export async function preview(args: string[]) {
       '-y, --yes',
       'Accept defaults and skip prompts (manual handoff by default)',
     )
-  for (const [key, choice] of Object.entries(tooling))
+  for (const [key, choice] of Object.entries(fields))
     cli.addOption(
       new Option('--' + key + ' <choice>', choice.message).choices(
-        Object.keys(choice.options),
+        choice.options.map((option) => option.value),
       ),
     )
   cli.parse(args, { from: 'user' })
-  const stack = JSON.parse(
-    await readFile(path.join(assets, 'standalone.json'), 'utf8'),
-  )
   const options = cli.opts()
+  if (options.choicesJson) {
+    console.log(
+      JSON.stringify(
+        {
+          projectName: { default: projectNameDefault },
+          fields,
+          agent: { options: agentOptions },
+          flags: {
+            git: { default: true, disable: '--no-git' },
+            install: { default: true, disable: '--no-install' },
+            fullVerify: { enable: '--full-verify', defaultFor: 'fullstack' },
+          },
+        },
+        null,
+        2,
+      ),
+    )
+    return
+  }
   if (!options.yes && !process.stdin.isTTY)
     throw new Error('Use --yes for noninteractive generation.')
-  let projectName: string = cli.args[0] ?? 'my-nest-app'
+  let projectName: string = cli.args[0] ?? projectNameDefault
   let setup: string =
-    options.setup ?? (options.frontend ? 'fullstack' : 'standalone')
-  let frontend: string = options.frontend ?? 'next'
-  let http: string = options.http ?? stack.http
-  let orm: string = options.orm ?? stack.orm
-  let auth: string = options.auth ?? 'better-auth'
+    options.setup ?? (options.frontend ? 'fullstack' : fields.setup.default)
+  let frontend: string = options.frontend ?? fields.frontend.default
+  let http: string = options.http ?? fields.http.default
+  let orm: string = options.orm ?? fields.orm.default
+  let auth: string = options.auth ?? fields.auth.default
   const selected: Record<string, string> = {}
   for (const [key, choice] of Object.entries(tooling))
     selected[key] = options[key] ?? choice.default
@@ -318,61 +378,21 @@ export async function preview(args: string[]) {
 
     askedAgent = true
     if (!options.yes && !options.setup && !options.frontend)
-      setup = answer(
-        await select({
-          message: 'Project setup',
-          options: setupOptions,
-          initialValue: setup,
-        }),
-      )
-    if (options.frontend && setup !== 'fullstack')
+      setup = await askChoice(fields.setup, setup)
+    if (options.frontend && setup !== fields.frontend.when.setup)
       throw new Error('--frontend requires the fullstack setup.')
-    if (setup === 'fullstack' && !options.yes && !options.frontend)
-      frontend = answer(
-        await select({
-          message: 'Web framework',
-          options: frontendOptions,
-          initialValue: frontend,
-        }),
-      )
-    if (!options.yes && !options.http)
-      http = answer(
-        await select({
-          message: 'HTTP adapter',
-          options: httpOptions,
-          initialValue: http,
-        }),
-      )
-    if (!options.yes && !options.orm)
-      orm = answer(
-        await select({
-          message: 'PostgreSQL ORM',
-          options: ormOptions,
-          initialValue: orm,
-        }),
-      )
-    if (!options.yes && !options.auth)
-      auth = answer(
-        await select({
-          message: 'Authentication',
-          options: authOptions,
-          initialValue: auth,
-        }),
-      )
-    for (const [key, choice] of Object.entries(tooling)) {
+    if (
+      setup === fields.frontend.when.setup &&
+      !options.yes &&
+      !options.frontend
+    )
+      frontend = await askChoice(fields.frontend, frontend)
+    if (!options.yes && !options.http) http = await askChoice(fields.http, http)
+    if (!options.yes && !options.orm) orm = await askChoice(fields.orm, orm)
+    if (!options.yes && !options.auth) auth = await askChoice(fields.auth, auth)
+    for (const key of Object.keys(tooling)) {
       if (!options.yes && !options[key])
-        selected[key] = answer(
-          await select({
-            message: choice.message,
-            options: Object.entries(choice.options).map(
-              ([value, { label }]) => ({
-                value,
-                label,
-              }),
-            ),
-            initialValue: selected[key],
-          }),
-        )
+        selected[key] = await askChoice(toolFields[key], selected[key])
     }
     servers = await projectServers(
       auth,

@@ -1216,3 +1216,88 @@ it.each([
     expect(resume.stderr).toContain('No unfinished Better Nest setup')
   },
 )
+
+it('installs the packaged skill and preserves a customized copy on reinstall', async () => {
+  const root = await workspace()
+  const { skill } = await import('../src/skill')
+  const install = () => skill(['install', 'codex'], root)
+  await install()
+  await install()
+  const file = path.join(root, '.agents/skills/better-nest/SKILL.md')
+  const shipped = await readFile(
+    path.join(import.meta.dirname, '../agent/SKILL.md'),
+    'utf8',
+  )
+  expect(await readFile(file, 'utf8')).toBe(shipped)
+  await writeFile(file, 'Local instructions')
+  await expect(install()).rejects.toThrow('Use --force')
+  expect(await readFile(file, 'utf8')).toBe('Local instructions')
+  await skill(['install', 'codex', '--force'], root)
+  expect(await readFile(file, 'utf8')).toBe(shipped)
+})
+
+it.each(['standalone', 'fullstack'])(
+  'accepts confirmed skill choices for %s with closed stdin',
+  async (setup) => {
+    const root = await workspace()
+    const result = run(root, '--choices-json')
+    expect(result.status, result.stderr).toBe(0)
+    expect(await readdir(root)).toEqual(['test-tools'])
+    const catalog = JSON.parse(result.stdout)
+    expect(catalog.fields.frontend.when).toEqual({ setup: 'fullstack' })
+    const overrides: Record<string, string> = {
+      setup,
+      frontend: 'tanstack-start',
+      http: 'node',
+      orm: 'prisma',
+      auth: 'none',
+      validation: 'class-validator',
+      formatter: 'prettier',
+      pm: 'pnpm',
+      docs: 'scalar',
+    }
+    const values: Record<string, string> = {}
+    for (const [key, field] of Object.entries<{
+      when?: { setup: string }
+      options: { value: string }[]
+      default: string
+    }>(catalog.fields)) {
+      if (field.when && setup !== field.when.setup) continue
+      const value = overrides[key] ?? field.default
+      expect(field.options.map((option) => option.value)).toContain(value)
+      values[key] = value
+    }
+    await writeFile(
+      path.join(root, 'test-tools/codex'),
+      '#!/bin/sh\nexit 71\n',
+      { mode: 0o755 },
+    )
+    const confirmed = run(
+      root,
+      'demo',
+      '--agent',
+      'codex',
+      '--handoff',
+      '--yes',
+      catalog.flags.git.disable,
+      ...Object.entries(values).flatMap(([key, value]) => ['--' + key, value]),
+    )
+    expect(confirmed.status, confirmed.stderr).toBe(0)
+    expect(confirmed.stdout).not.toContain('Review your choices')
+    const saved = JSON.parse(
+      await readFile(
+        path.join(root, 'demo/.better-nest/better-nest.json'),
+        'utf8',
+      ),
+    )
+    const { setup: layout, ...stack } = values
+    expect(saved).toMatchObject({
+      ...stack,
+      arch: layout === 'fullstack' ? 'monorepo' : 'standalone',
+      frontend: values.frontend ?? 'none',
+      agent: 'codex',
+      handoffOnly: true,
+      git: false,
+    })
+  },
+)

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { httpOptions } from './http-adapters'
 import { preview, resume, verify } from './preview'
+import { skill } from './skill'
 import { handleAddCommand } from './commands/add'
 import {
   intro,
@@ -44,6 +45,7 @@ import {
 
 async function main() {
   const firstArg = process.argv[2]
+  if (firstArg === 'skill') return skill(process.argv.slice(3))
   if (firstArg === 'preview') return preview(process.argv.slice(3))
   if (firstArg === 'resume') return resume(process.argv.slice(3))
   if (firstArg === 'verify') return verify(process.argv.slice(3))
@@ -69,6 +71,7 @@ async function main() {
         'Commands & Developer Workflows:\n' +
         '  bn [projectName]               Scaffold a project from a legacy template (default)\n' +
         '  bn preview [projectName]        Build with a coding agent (v2 preview)\n' +
+        '  bn skill install codex          Install /better-nest for Codex\n' +
         '  bn resume <projectName>         Continue a saved preview handoff\n' +
         '  bn verify                       Run the one-time preview setup checks\n' +
         '  bn new [projectName]           Scaffold a project from a legacy template\n' +
