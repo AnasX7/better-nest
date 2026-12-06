@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import {
   copyFile,
@@ -134,6 +135,29 @@ async function emptyTarget(target: string) {
   return !stat || (stat.isDirectory() && (await readdir(target)).length === 0)
 }
 
+function setupPaths(projectName: string) {
+  return {
+    target: path.resolve(projectName),
+    local: path.resolve(projectName, '.better-nest'),
+    pending: path.resolve('.better-nest.setup.' + projectName),
+    legacy: path.resolve('.better-nest-' + projectName),
+  }
+}
+
+async function hasUnfinishedSetup(projectName: string) {
+  const { local, pending, legacy } = setupPaths(projectName)
+  if ((await statIfPresent(local)) || (await statIfPresent(pending)))
+    return true
+  // Finished legacy handoffs can contain personal notes. Leave them in place.
+  if (!(await statIfPresent(legacy))?.isDirectory()) return false
+  const entries = await readdir(legacy, { withFileTypes: true })
+  return entries.some(
+    (entry) =>
+      entry.isDirectory() &&
+      /^(?:stage-[a-f0-9-]{36}|nest-[a-zA-Z0-9]{6})$/.test(entry.name),
+  )
+}
+
 async function recoverScaffold(
   handoff: string,
   target: string,
@@ -230,15 +254,7 @@ export async function preview(args: string[]) {
       : (options.agent ?? detected ?? (options.yes ? 'other' : 'codex'))
   let servers: Servers
   let mcpSummary: string
-  if (!options.yes && !options.agent && !detected)
-    agent = answer(
-      await select({
-        message: 'Which agent will you use for this project?',
-        options: agentOptions,
-        initialValue: agent,
-      }),
-    )
-
+  let askedAgent = false
   for (;;) {
     if (!options.yes && !cli.args[0])
       projectName = answer(
@@ -251,6 +267,42 @@ export async function preview(args: string[]) {
       )
     const nameError = validateName(projectName)
     if (nameError) throw new Error(nameError)
+    if (await hasUnfinishedSetup(projectName)) {
+      if (options.yes)
+        throw new Error(
+          `Setup already exists for ${projectName}. Run bn resume ${projectName} to continue.`,
+        )
+      const action = answer(
+        await select({
+          message: `There is unfinished setup for ${projectName}.`,
+          options: [
+            { value: 'resume', label: 'Continue saved setup' },
+            { value: 'cancel', label: 'Cancel' },
+          ],
+        }),
+      )
+      if (action === 'resume')
+        return resume([
+          projectName,
+          ...(options.handoff ? ['--handoff'] : []),
+          ...(options.agent ? ['--agent', options.agent] : []),
+        ])
+      return
+    }
+    if (!(await emptyTarget(path.resolve(projectName))))
+      throw new Error(
+        `Choose an empty project directory: ${path.resolve(projectName)}`,
+      )
+    if (!options.yes && !options.agent && !detected && !askedAgent)
+      agent = answer(
+        await select({
+          message: 'Which agent will you use for this project?',
+          options: agentOptions,
+          initialValue: agent,
+        }),
+      )
+
+    askedAgent = true
     if (!options.yes && !options.setup && !options.frontend)
       setup = answer(
         await select({
@@ -356,7 +408,8 @@ export async function preview(args: string[]) {
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 14,
+    recipeVersion: 15,
+    setupId: randomUUID(),
     projectName,
     ...stack,
     ...selected,
@@ -368,8 +421,7 @@ export async function preview(args: string[]) {
     git: options.git,
     install: options.install,
   }
-  const target = path.resolve(projectName)
-  const handoff = path.resolve(`.better-nest-${projectName}`)
+  const { target, local: handoff, pending } = setupPaths(projectName)
   const recipes = ['build', http, stack.db + '-' + stack.orm]
   if (fullstack) recipes.unshift('fullstack', frontend)
   if (auth === 'better-auth') {
@@ -389,7 +441,7 @@ export async function preview(args: string[]) {
   )
   const guide = [
     '# Better Nest build plan',
-    projectLocation(projectName),
+    'Project directory relative to this guide: ..',
     'Read the confirmed settings in better-nest.json beside this BUILD.md. The official starters are already in the project directory.',
     `Agent: ${agent}. ${mcpSummary}`,
     ...Object.entries(servers).map(
@@ -416,20 +468,13 @@ export async function preview(args: string[]) {
       : []),
     '## Framework documentation and integration maintainers',
     references.join('\n'),
-    verifyInstructions(projectName),
+    'As the final setup step, run `node .better-nest/verify.mjs --finish` from the project root. This runs the one-time checks and removes the temporary .better-nest folder on success. With --no-install it checks the selected lockfile and reports runtime checks pending. Keep permanent instructions in the project README.',
   ].join('\n\n')
 
-  const occupied = () =>
-    new Error(
-      `A handoff already exists at ${handoff}. To continue an existing project or interrupted scaffold, run bn resume ${projectName}. ${freshPreviewHint(handoff, projectName)}`,
-    )
-  if (await statIfPresent(handoff)) throw occupied()
-  if (!(await emptyTarget(target)))
-    throw new Error(`Choose an empty project directory: ${target}`)
-  // Publish a complete recovery plan before calling either upstream initializer.
-  const preparing = await mkdtemp(handoff + '.prepare-')
+  const preparing = await mkdtemp(pending + '.prepare-')
   let published = false
   try {
+    await writeFile(path.join(preparing, '.gitignore'), '*\n')
     await writeFile(
       path.join(preparing, 'better-nest.json'),
       JSON.stringify(config, null, 2) + '\n',
@@ -471,20 +516,23 @@ export async function preview(args: string[]) {
     await writeFile(path.join(preparing, 'BUILD.md'), guide)
     await withScaffoldOwner(async (stageName) => {
       await mkdir(path.join(preparing, stageName))
-      await rename(preparing, handoff).catch(async (error) => {
-        if (await statIfPresent(handoff)) throw occupied()
+      await rename(preparing, pending).catch(async (error) => {
+        if (await statIfPresent(pending))
+          throw new Error(
+            `Setup already exists for ${projectName}. Run bn resume ${projectName} to continue.`,
+          )
         throw error
       })
       published = true
-      const staging = path.join(handoff, stageName)
+      const staging = path.join(pending, stageName)
       const version = await scaffoldNest(staging, target, config)
-      await rm(staging, { recursive: true, force: true })
+      await rm(pending, { recursive: true, force: true })
       console.log(
         `Scaffolded ${projectName} with @nestjs/cli@${version}.\nAgent: ${agent} · ${mcpSummary}`,
       )
     })
   } catch (error) {
-    await rm(published ? handoff : preparing, { recursive: true, force: true })
+    await rm(published ? pending : preparing, { recursive: true, force: true })
     throw error
   }
   return continueBuild(target, handoff, !handoffOnly, config)
@@ -500,8 +548,14 @@ export async function resume(args: string[]) {
   const [projectName] = cli.args
   const nameError = validateName(projectName)
   if (nameError) throw new Error(nameError)
-  const target = path.resolve(projectName)
-  const handoff = path.resolve(`.better-nest-${projectName}`)
+  const { target, local, pending, legacy } = setupPaths(projectName)
+  let handoff = (await statIfPresent(local))
+    ? local
+    : (await statIfPresent(pending))
+      ? pending
+      : legacy
+  if (!(await statIfPresent(handoff)))
+    throw new Error('No unfinished Better Nest setup for ' + projectName + '.')
   const manifest = async (dir: string) =>
     JSON.parse(await readFile(path.join(dir, 'better-nest.json'), 'utf8'))
   const saved = await manifest(handoff)
@@ -527,7 +581,7 @@ export async function resume(args: string[]) {
           saved.docs === 'none' ? [] : [saved.docs],
         ))) ||
     saved.projectName !== projectName ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(
       saved.recipeVersion,
     ) ||
     (saved.recipeVersion >= 10 &&
@@ -565,7 +619,13 @@ export async function resume(args: string[]) {
     activeClient() !== 'codex' &&
     (Boolean(options.agent) || !saved.handoffOnly)
   await relocateGuide(handoff, projectName)
-  if (saved.agent && !pkg) await recoverScaffold(handoff, target, saved)
+  if (saved.agent && !pkg) {
+    await recoverScaffold(handoff, target, saved)
+    if (handoff === pending) {
+      await rm(pending, { recursive: true })
+      handoff = local
+    }
+  }
   return continueBuild(target, handoff, launch, saved, true)
 }
 
@@ -605,6 +665,11 @@ async function continueBuild(
       throw new Error(
         `Codex did not finish. From the parent directory, run bn resume ${path.basename(target)} to continue with the saved choices.`,
       )
+    if (recipeVersion >= 15) {
+      // A manual or launched agent may already have completed the final step.
+      if (await statIfPresent(handoff)) runVerifier(target, true)
+      return
+    }
     if (install) return runVerifier(target)
     await lstat(path.join(target, lockfileFor(pm)))
     console.log('Dependencies and runtime checks are pending (--no-install).')
@@ -620,10 +685,10 @@ export function verify(args: string[]) {
   runVerifier(process.cwd())
 }
 
-function runVerifier(cwd: string) {
+function runVerifier(cwd: string, finish = false) {
   const result = spawnSync(
     process.execPath,
-    [path.join(assets, 'verify.mjs')],
+    [path.join(assets, 'verify.mjs'), ...(finish ? ['--finish'] : [])],
     { cwd, stdio: 'inherit' },
   )
   if (result.error) throw result.error

@@ -49,6 +49,6 @@ Consult the listed maintainer documentation for each integration. Inspect publis
 
 Provide .env.example with every required setting. Add and run an idempotent env:init command that creates a gitignored .env and generates a fresh dev-only secret when auth is selected. Preserve existing local settings when rerun. Make local startup, CLI generation and migrations all load that file and respect explicit environment overrides. Keep the generated root README.md quickstart in sync with the implementation and exercise its commands a developer uses from a fresh checkout, including provisioning local PostgreSQL using Docker or connecting to an existing database. For standalone setups default to port 3000. Keep the secret stable across restarts.
 
-For install=false resolve the selected lockfile using the manager’s lockfile-only install with scripts disabled, use temporary tool installations for code generation, leave project dependencies uninstalled, and report runtime checks pending. Otherwise run the supplied verifier and fix failures. Report the start command and actual results.
+For install=false resolve the selected lockfile using the manager’s lockfile-only install with scripts disabled, use temporary tool installations for code generation, leave project dependencies uninstalled, and report runtime checks pending. Follow the final setup step in BUILD.md and fix failures before reporting completion. Report the start command and actual results.
 
 Use the MCP connection details listed in this handoff for the selected client.

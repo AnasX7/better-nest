@@ -79,12 +79,12 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
   const result = run(root, 'demo', '--yes', '--agent', 'manual')
   expect(result.status, result.stderr).toBe(0)
   expect(await readdir(path.join(root, 'demo'))).toContain('package.json')
-  const handoff = path.join(root, '.better-nest-demo')
+  const handoff = path.join(root, 'demo/.better-nest')
   const config = JSON.parse(
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 14,
+    recipeVersion: 15,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -138,7 +138,7 @@ it('omits auth resources for an API without auth and preserves the first handoff
     '--no-git',
   )
   expect(result.status, result.stderr).toBe(0)
-  const dir = path.join(root, '.better-nest-demo')
+  const dir = path.join(root, 'demo/.better-nest')
   const plan = await readFile(path.join(dir, 'BUILD.md'), 'utf8')
   expect(plan).not.toContain('mcp.better-auth.com')
   expect(plan).not.toContain('--config src/auth/auth.cli.ts')
@@ -158,28 +158,57 @@ it('omits auth resources for an API without auth and preserves the first handoff
   expect(await readdir(dir)).toContain('verify.mjs')
 })
 
-it('explains how to start fresh when only the old handoff remains', async () => {
+it('can reuse a deleted project name with a leftover legacy handoff', async () => {
   const root = await workspace()
-  expect(run(root, 'demo', '--yes', '--auth', 'none').status).toBe(0)
-  await rm(path.join(root, 'demo'), { recursive: true })
-  const original = path.join(root, '.better-nest-demo')
-  const retry = run(root, 'demo', '--yes')
-  expect(retry.status).toBe(1)
-  expect(retry.stderr).toContain('For a fresh project with the same name')
-  expect(retry.stderr).toContain(original)
-  await rename(original, path.join(root, 'saved-handoff'))
-  const fresh = run(root, 'demo', '--yes', '--auth', 'better-auth')
-  expect(fresh.status, fresh.stderr).toBe(0)
-  for (const [dir, auth] of [
-    ['saved-handoff', 'none'],
-    ['.better-nest-demo', 'better-auth'],
-  ]) {
+  const legacy = path.join(root, '.better-nest-demo')
+  await mkdir(legacy)
+  await writeFile(path.join(legacy, 'BUILD.md'), 'old notes')
+  for (const auth of ['none', 'better-auth']) {
+    const runResult = run(root, 'demo', '--yes', '--auth', auth)
+    expect(runResult.status, runResult.stderr).toBe(0)
     expect(
       JSON.parse(
-        await readFile(path.join(root, dir, 'better-nest.json'), 'utf8'),
+        await readFile(
+          path.join(root, 'demo/.better-nest/better-nest.json'),
+          'utf8',
+        ),
       ).auth,
     ).toBe(auth)
+    await rm(path.join(root, 'demo'), { recursive: true })
   }
+  expect(await readFile(path.join(legacy, 'BUILD.md'), 'utf8')).toBe(
+    'old notes',
+  )
+})
+
+it('keeps a failed manual finish recoverable and clears Git-ignored setup on retry', async () => {
+  const root = await workspace()
+  expect(
+    run(root, 'demo', '--yes', '--auth', 'none', '--no-install', '--no-git')
+      .status,
+  ).toBe(0)
+  const cwd = path.join(root, 'demo')
+  expect(spawnSync('git', ['init', '--quiet'], { cwd }).status).toBe(0)
+  const handoff = path.join(cwd, '.better-nest')
+  for (const file of await readdir(handoff))
+    expect(
+      spawnSync('git', ['check-ignore', '--quiet', '.better-nest/' + file], {
+        cwd,
+      }).status,
+    ).toBe(0)
+  const finish = () =>
+    spawnSync('node', ['.better-nest/verify.mjs', '--finish'], {
+      cwd,
+      encoding: 'utf8',
+    })
+  expect(finish().status).toBe(1)
+  expect(await readdir(handoff)).toContain('BUILD.md')
+  await writeFile(path.join(cwd, 'package-lock.json'), '{}')
+  const completed = finish()
+  expect(completed.status, completed.stderr).toBe(0)
+  expect(await readdir(root)).not.toContain('.better-nest.setup.demo')
+  expect(await readdir(cwd)).not.toContain('.better-nest')
+  expect(await readdir(cwd)).not.toContain('better-nest.json')
 })
 
 it('launches Codex in the target with the selected documentation MCP and handoff', async () => {
@@ -224,7 +253,7 @@ console.log(JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }))
     'mcp_servers.better_auth_docs.url="https://mcp.better-auth.com/mcp"',
   )
   expect(launch.args.at(-1)).toContain(
-    path.join(root, '.better-nest-demo', 'BUILD.md'),
+    path.join(root, 'demo/.better-nest', 'BUILD.md'),
   )
 })
 
@@ -233,7 +262,7 @@ it('rejects a generated manifest that drops the confirmed auth choice', async ()
   expect(run(root, 'demo', '--yes').status).toBe(0)
   const plan = JSON.parse(
     await readFile(
-      path.join(root, '.better-nest-demo/better-nest.json'),
+      path.join(root, 'demo/.better-nest/better-nest.json'),
       'utf8',
     ),
   )
@@ -274,13 +303,13 @@ it('resumes a saved preview manually and rejects conflicting project settings', 
   const result = invoke()
   expect(result.status, result.stderr).toBe(0)
   expect(result.stdout).toContain(
-    path.join(root, '.better-nest-demo', 'BUILD.md'),
+    path.join(root, 'demo/.better-nest', 'BUILD.md'),
   )
   expect(result.stdout).toContain('Resume in place')
   const manifest = path.join(root, 'demo', 'better-nest.json')
   const settings = JSON.parse(
     await readFile(
-      path.join(root, '.better-nest-demo/better-nest.json'),
+      path.join(root, 'demo/.better-nest/better-nest.json'),
       'utf8',
     ),
   )
@@ -296,7 +325,7 @@ it('keeps legacy add-ons and retired generator commands out of preview projects'
   const root = await workspace()
   expect(run(root, 'demo', '--yes', '--auth', 'none').status).toBe(0)
   const project = path.join(root, 'demo')
-  const manifest = path.join(root, '.better-nest-demo/better-nest.json')
+  const manifest = path.join(root, 'demo/.better-nest/better-nest.json')
   const before = await readFile(manifest, 'utf8')
   const files = await readdir(project)
   for (const command of [
@@ -321,7 +350,7 @@ it('rejects leftovers in the generated app even when the saved choices are corre
   const root = await workspace()
   expect(run(root, 'demo', '--yes', '--auth', 'none').status).toBe(0)
   const project = path.join(root, 'demo')
-  const handoff = path.join(root, '.better-nest-demo')
+  const handoff = path.join(root, 'demo/.better-nest')
   const verify = () =>
     spawnSync('node', [path.join(handoff, 'verify.mjs')], {
       cwd: project,
@@ -402,7 +431,7 @@ it('builds each handoff from its own auth choice across successive runs', async 
     expect(result.status, result.stderr).toBe(0)
   }
   for (const [name, auth] of choices) {
-    const handoff = path.join(root, '.better-nest-' + name)
+    const handoff = path.join(root, name, '.better-nest')
     const plan = await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
     const saved = await readFile(path.join(handoff, 'better-nest.json'), 'utf8')
     expect(JSON.parse(saved)).toMatchObject({
@@ -439,13 +468,13 @@ it.each(['express', 'fastify', 'node'])(
       expect(
         JSON.parse(
           await readFile(
-            path.join(root, '.better-nest-' + auth, 'better-nest.json'),
+            path.join(root, auth, '.better-nest', 'better-nest.json'),
             'utf8',
           ),
         ).http,
       ).toBe(http)
       const guide = await readFile(
-        path.join(root, '.better-nest-' + auth, 'BUILD.md'),
+        path.join(root, auth, '.better-nest', 'BUILD.md'),
         'utf8',
       )
       for (const adapter of ['express', 'fastify', 'node'])
@@ -481,7 +510,7 @@ it('keeps layout-specific workspaces, guidance and MCPs isolated across setups',
     const project = path.join(root, setup)
     const config = JSON.parse(
       await readFile(
-        path.join(root, '.better-nest-' + setup, 'better-nest.json'),
+        path.join(root, setup, '.better-nest', 'better-nest.json'),
         'utf8',
       ),
     )
@@ -491,7 +520,7 @@ it('keeps layout-specific workspaces, guidance and MCPs isolated across setups',
     expect((await readdir(project)).includes('apps')).toBe(fullstack)
     expect((await readdir(project)).includes('turbo.json')).toBe(fullstack)
     const guide = await readFile(
-      path.join(root, '.better-nest-' + setup, 'BUILD.md'),
+      path.join(root, setup, '.better-nest', 'BUILD.md'),
       'utf8',
     )
     expect(guide.includes('Next CLI')).toBe(fullstack)
@@ -559,7 +588,7 @@ it.each([
     )
     expect(result.status, result.stderr).toBe(0)
     const project = path.join(root, 'demo')
-    const handoff = path.join(root, '.better-nest-demo')
+    const handoff = path.join(root, 'demo/.better-nest')
     const guide = await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
     expect(guide).toContain(destination)
     expect(guide).toContain('next-devtools-mcp@latest')
@@ -621,8 +650,13 @@ it('resumes and verifies previews from before the client choice was recorded', a
   const root = await workspace()
   expect(run(root, 'demo', '--yes').status).toBe(0)
   const target = path.join(root, 'demo')
+  await rename(
+    path.join(target, '.better-nest'),
+    path.join(root, '.better-nest-demo'),
+  )
   const handoff = path.join(root, '.better-nest-demo', 'better-nest.json')
   const legacy = JSON.parse(await readFile(handoff, 'utf8'))
+  legacy.recipeVersion = 14
   delete legacy.agent
   delete legacy.handoffOnly
   for (const file of [handoff, path.join(target, 'better-nest.json')])
@@ -654,7 +688,7 @@ it.each([
     ).toBe(0)
     const project = path.join(root, 'demo')
     const verify = () =>
-      spawnSync('node', [path.join(root, '.better-nest-demo/verify.mjs')], {
+      spawnSync('node', [path.join(root, 'demo/.better-nest/verify.mjs')], {
         cwd: project,
         encoding: 'utf8',
       })
@@ -677,7 +711,7 @@ it.each([
 it('keeps legacy add-ons out of a preview clone after its handoff is gone', async () => {
   const root = await workspace()
   expect(run(root, 'demo', '--yes').status).toBe(0)
-  await rm(path.join(root, '.better-nest-demo'), { recursive: true })
+  await rm(path.join(root, 'demo/.better-nest'), { recursive: true })
   const cwd = path.join(root, 'demo')
   const add = spawnSync('bun', [cli, 'add', 'docker'], {
     cwd,
@@ -695,7 +729,7 @@ it.each(['none', 'better-auth'])(
       run(root, 'demo', '--setup', 'fullstack', '--auth', auth, '--yes').status,
     ).toBe(0)
     const guide = await readFile(
-      path.join(root, '.better-nest-demo/BUILD.md'),
+      path.join(root, 'demo/.better-nest/BUILD.md'),
       'utf8',
     )
     expect(guide.includes('apps/web/src/lib/auth-client.ts')).toBe(
@@ -747,7 +781,7 @@ it.each(['absent', 'empty'])(
         '--yes',
       ).signal,
     ).toBe('SIGKILL')
-    const guide = path.join(root, '.better-nest-demo', 'BUILD.md')
+    const guide = path.join(root, '.better-nest.setup.demo', 'BUILD.md')
     const original = await readFile(guide, 'utf8')
     const resume = () =>
       spawnSync('bun', [cli, 'resume', 'demo', '--handoff'], {
@@ -772,7 +806,9 @@ it.each(['absent', 'empty'])(
     const result = resume()
     expect(result.status, result.stderr).toBe(0)
     expect(await readdir(target)).toContain('apps')
-    expect(await readFile(guide, 'utf8')).toBe(original)
+    expect(
+      await readFile(path.join(target, '.better-nest', 'BUILD.md'), 'utf8'),
+    ).toBe(original)
     expect(
       await readFile(path.join(target, '.cursor/mcp.json'), 'utf8'),
     ).not.toContain('better_auth_docs')
@@ -784,7 +820,7 @@ it('flags a missing quickstart and stray Better Nest MCP settings without blocki
   expect(run(root, 'demo', '--agent', 'other', '--yes').status).toBe(0)
   const cwd = path.join(root, 'demo')
   const verify = () =>
-    spawnSync('node', [path.join(root, '.better-nest-demo/verify.mjs')], {
+    spawnSync('node', [path.join(root, 'demo/.better-nest/verify.mjs')], {
       cwd,
       encoding: 'utf8',
     }).stderr
@@ -835,7 +871,7 @@ it('checks the delivered full-stack workspaces for Git, dependency and environme
   ).toBe(0)
   const project = path.join(root, 'demo')
   const verify = () =>
-    spawnSync('node', [path.join(root, '.better-nest-demo/verify.mjs')], {
+    spawnSync('node', [path.join(root, 'demo/.better-nest/verify.mjs')], {
       cwd: project,
       encoding: 'utf8',
     }).stderr
@@ -888,6 +924,10 @@ it('keeps new and historical handoffs usable when the parent directory changes',
   const root = await workspace()
   expect(run(root, 'demo', '--yes').status).toBe(0)
   const guide = path.join(root, '.better-nest-demo/BUILD.md')
+  await rename(
+    path.join(root, 'demo/.better-nest'),
+    path.join(root, '.better-nest-demo'),
+  )
   const fresh = await readFile(guide, 'utf8')
   expect(fresh).not.toContain(root)
   const oldRoot = '/original/location'
@@ -936,7 +976,7 @@ it.each(['better-auth', 'none'])(
     )
     expect(result.status, result.stderr).toBe(0)
     const guide = await readFile(
-      path.join(root, '.better-nest-demo/BUILD.md'),
+      path.join(root, 'demo/.better-nest/BUILD.md'),
       'utf8',
     )
     expect(guide).toContain('TanStack CLI')
@@ -951,7 +991,7 @@ it.each(['better-auth', 'none'])(
     expect(web.dependencies.nitro).toBe('3.0.261103-rc')
     const settings = JSON.parse(
       await readFile(
-        path.join(root, '.better-nest-demo/better-nest.json'),
+        path.join(root, 'demo/.better-nest/better-nest.json'),
         'utf8',
       ),
     )
@@ -990,7 +1030,7 @@ it('keeps consecutive Start and Next projects isolated and rejects a standalone 
       await readFile(path.join(root, frontend, '.cursor/mcp.json'), 'utf8'),
     )
     const guide = await readFile(
-      path.join(root, '.better-nest-' + frontend, 'BUILD.md'),
+      path.join(root, frontend, '.better-nest', 'BUILD.md'),
       'utf8',
     )
     expect(Boolean(config.mcpServers.next_devtools)).toBe(frontend === 'next')
@@ -1021,7 +1061,7 @@ it('carries full-stack tooling and API add-ons into the handoff and quickstart',
   expect(result.status, result.stderr).toBe(0)
   const read = (file: string) => readFile(path.join(root, file), 'utf8')
   expect(
-    JSON.parse(await read('.better-nest-custom/better-nest.json')),
+    JSON.parse(await read('custom/.better-nest/better-nest.json')),
   ).toMatchObject({
     pm: 'pnpm',
     formatter: 'prettier',
@@ -1039,7 +1079,7 @@ it('carries full-stack tooling and API add-ons into the handoff and quickstart',
   )
   const api = JSON.parse(await read('custom/apps/api/package.json'))
   expect(api.scripts['format:check']).toBe('prettier --check src test')
-  const plan = await read('.better-nest-custom/BUILD.md')
+  const plan = await read('custom/.better-nest/BUILD.md')
   expect(plan).toContain('src/common/openapi/')
   expect(plan).toContain('ValidationPipe')
   expect(plan).not.toContain('StandardSchemaValidationPipe')
@@ -1049,7 +1089,7 @@ it.each([
   ['pnpm', 'pnpm-lock.yaml'],
   ['bun', 'bun.lock'],
 ])(
-  'completes and resumes --no-install using the %s lockfile',
+  'finishes and removes temporary setup after --no-install using the %s lockfile',
   async (pm, lockfile) => {
     const dir = await workspace()
     await writeFile(
@@ -1084,7 +1124,8 @@ it.each([
         },
       },
     )
-    expect(resume.status, resume.stderr).toBe(0)
-    expect(resume.stdout).toContain('pending (--no-install)')
+    expect(result.stdout).toContain('pending (--no-install)')
+    expect(await readdir(path.join(dir, 'demo'))).not.toContain('.better-nest')
+    expect(resume.stderr).toContain('No unfinished Better Nest setup')
   },
 )

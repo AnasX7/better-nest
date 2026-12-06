@@ -1,6 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import {
   appendFile,
+  readdir,
+  copyFile,
   mkdtemp,
   mkdir,
   readFile,
@@ -14,6 +16,7 @@ import { configureFullstack } from './fullstack-scaffold'
 import { writeProjectMcp, type Client, type Servers } from './agent-tools'
 
 export interface ScaffoldSettings {
+  recipeVersion?: number
   projectName: string
   git: boolean
   agent: Client
@@ -309,6 +312,18 @@ export async function scaffoldNest(
     quickstart(projectName, fullstack, sessions, start, pm),
   )
   await writeProjectMcp(stage, client, servers)
+  if ((settings.recipeVersion ?? 0) >= 15) {
+    const handoff = path.join(stage, '.better-nest')
+    await mkdir(handoff)
+    const pending = path.dirname(staging)
+    for (const file of await readdir(pending, { withFileTypes: true })) {
+      if (file.isFile())
+        await copyFile(
+          path.join(pending, file.name),
+          path.join(handoff, file.name),
+        )
+    }
+  }
   await rename(stage, target)
   return version
 }

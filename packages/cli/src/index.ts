@@ -70,7 +70,7 @@ async function main() {
         '  bn [projectName]               Scaffold a project from a legacy template (default)\n' +
         '  bn preview [projectName]        Build with a coding agent (v2 preview)\n' +
         '  bn resume <projectName>         Continue a saved preview handoff\n' +
-        '  bn verify                       Verify a generated preview project\n' +
+        '  bn verify                       Run the one-time preview setup checks\n' +
         '  bn new [projectName]           Scaffold a project from a legacy template\n' +
         '  bn add <addon>                 Configure a legacy project addon (docker, husky)',
     )

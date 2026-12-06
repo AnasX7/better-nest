@@ -15,6 +15,7 @@ import {
   appendFile,
   cp,
   mkdtemp,
+  lstat,
   readFile,
   readdir,
   rm,
@@ -148,22 +149,29 @@ async function checkClient(config, handoff) {
 async function verify() {
   const project = process.cwd()
   const projectName = path.basename(project)
-  const handoff = path.resolve('..', '.better-nest-' + projectName)
-  if (path.basename(import.meta.dirname).startsWith('.better-nest-'))
+  const local = path.join(project, '.better-nest')
+  const localConfig = await readManifest(path.join(local, 'better-nest.json'))
+  const handoff = localConfig
+    ? local
+    : path.resolve('..', '.better-nest-' + projectName)
+  if (
+    path.basename(import.meta.dirname) === '.better-nest' ||
+    path.basename(import.meta.dirname).startsWith('.better-nest-')
+  )
     assert.equal(
       import.meta.dirname,
       handoff,
       'Run this handoff verifier from its matching project.',
     )
   let manifest = path.join(handoff, 'better-nest.json')
-  const expected = await readManifest(manifest)
+  const expected = localConfig ?? (await readManifest(manifest))
   const legacyFile = path.join(project, 'better-nest.json')
   const legacy = await readManifest(legacyFile)
   if (!expected) manifest = legacyFile
   const config = expected ?? legacy
   if (!config || (!expected && config.agent))
     throw new Error(
-      'Run bn verify from the generated Better Nest preview project with its saved handoff beside it.',
+      'Run bn verify from the generated Better Nest preview project while setup is in progress.',
     )
   if (expected) {
     assert.equal(
@@ -196,7 +204,7 @@ async function verify() {
         )
   }
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(
       config.recipeVersion,
     ) ||
     (config.recipeVersion < 14 && config.pm !== 'npm') ||
@@ -248,6 +256,32 @@ async function verify() {
         'Unsupported standalone preview setting: ' + key,
       )
   }
+  async function finishSetup() {
+    if (handoff !== local || config.recipeVersion !== 15) return
+    assert.ok(
+      typeof config.setupId === 'string' &&
+        config.setupId.length > 0 &&
+        (await lstat(local)).isDirectory() &&
+        (await readManifest(manifest))?.setupId === config.setupId,
+      'Setup changed during verification; preserving its files.',
+    )
+    await rm(local, { recursive: true })
+    console.log('Setup complete. Removed the temporary .better-nest folder.')
+  }
+  if (
+    localConfig &&
+    process.argv.includes('--finish') &&
+    config.install === false
+  ) {
+    assert.ok(
+      (await lstat(lockfileFor(config.pm))).isFile(),
+      'Missing selected lockfile',
+    )
+    console.log('Dependencies and runtime checks are pending (--no-install).')
+    await finishSetup()
+    return
+  }
+
   if (config.recipeVersion === 1) return exercise(config, manifest)
 
   // Generator commands may rewrite source and migrations. Exercise a fresh
@@ -280,6 +314,7 @@ async function verify() {
     await cp(source, checkout, {
       recursive: true,
       filter(file) {
+        if (file === local) return false
         const name = path.basename(file)
         if (
           config.recipeVersion >= 6 &&
@@ -313,6 +348,7 @@ async function verify() {
     process.chdir(source)
     await rm(scratch, { recursive: true, force: true })
   }
+  await finishSetup()
 }
 
 async function migrationFiles(dir) {
