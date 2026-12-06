@@ -257,6 +257,15 @@ export async function checkTooling(root, config, lockfile) {
   }
   const api = JSON.parse(await readFile('package.json', 'utf8'))
   const selected = [
+    ...(config.recipeVersion >= 22
+      ? [
+          'nestjs-pino',
+          'pino',
+          'pino-http',
+          '@nestjs/throttler',
+          config.http === 'fastify' ? '@fastify/helmet' : 'helmet',
+        ]
+      : []),
     ...(config.validation === 'class-validator'
       ? ['class-validator', 'class-transformer']
       : []),

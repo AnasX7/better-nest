@@ -29,6 +29,7 @@ export interface ScaffoldSettings {
   auth: string
   frontend?: string
   pm?: string
+  docs?: string
   db?: string
   orm?: string
   formatter?: string
@@ -197,7 +198,18 @@ export async function scaffoldNest(
       sessions,
       start,
       pm,
-      { postgres: settings.db !== 'none' },
+      {
+        postgres: settings.db !== 'none',
+        apiEnv:
+          (settings.recipeVersion ?? 0) >= 22
+            ? [
+                'NODE_ENV',
+                'RATE_LIMIT_MAX',
+                'RATE_LIMIT_TTL_MS',
+                ...(settings.docs === 'none' ? [] : ['ENABLE_DOCS']),
+              ]
+            : [],
+      },
     )
     if (git) execFileSync('git', ['init', '--quiet'], { cwd: stage })
   } else {
@@ -278,6 +290,7 @@ export async function scaffoldNest(
       start,
       pm,
       settings.db !== 'none',
+      (settings.recipeVersion ?? 0) >= 22 ? settings.docs : undefined,
     ),
   )
   await writeProjectMcp(stage, client, servers)

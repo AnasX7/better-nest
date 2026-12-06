@@ -11,7 +11,12 @@ export async function configureFullstack(
   sessions: boolean,
   start = false,
   pm = 'npm',
-  { mode = 'agent-first', prismaBuild = false, postgres = true } = {},
+  {
+    mode = 'agent-first',
+    prismaBuild = false,
+    postgres = true,
+    apiEnv = [] as string[],
+  } = {},
 ) {
   const json = (file: string, value: unknown) =>
     writeFile(path.join(stage, file), JSON.stringify(value, null, 2) + '\n')
@@ -85,6 +90,7 @@ export async function configureFullstack(
     passThroughEnv: [
       ...(postgres ? ['DATABASE_URL'] : []),
       'API_PORT',
+      ...apiEnv,
       ...(sessions ? ['BETTER_AUTH_URL', 'BETTER_AUTH_SECRET'] : []),
     ],
   }

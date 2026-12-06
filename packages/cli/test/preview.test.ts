@@ -89,7 +89,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 21,
+    recipeVersion: 22,
     fullVerify: false,
     projectName: 'demo',
     arch: 'standalone',
@@ -100,6 +100,10 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     auth: 'better-auth',
   })
   const plan = await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
+  expect(plan).toContain('ThrottlerModule.forRootAsync')
+  expect(plan).toContain('nestjs-pino')
+  expect(plan).toContain('adapter.getInstance().register(fastifyHelmet)')
+  expect(plan).not.toContain('ENABLE_DOCS')
   expect(plan).toContain('Focused verification reuses installed dependencies')
   expect(plan).not.toMatch(/prisma/i)
   expect(plan).toContain('GET /me on AppController')
@@ -637,7 +641,9 @@ it.each(['express', 'fastify', 'node'])(
       expect(guide).toContain('`async function bootstrap()`')
       expect(guide).toContain('`await bootstrap()`')
       expect(
-        guide.includes('NestFactory.create(AppModule, new NodeAdapter())'),
+        guide.includes(
+          'NestFactory.create(AppModule, new NodeAdapter(), { bufferLogs: true })',
+        ),
       ).toBe(http === 'node')
       expect(guide).not.toContain('NestNodeApplication')
       for (const adapter of ['express', 'fastify', 'node'])
@@ -910,7 +916,15 @@ it.each(['none', 'better-auth'])(
     for (const task of ['dev', 'start:prod']) {
       const api = tasks['@app/api#' + task].passThroughEnv
       expect(api).toContain('DATABASE_URL')
-      expect(api).toContain('API_PORT')
+      expect(api).toEqual(
+        expect.arrayContaining([
+          'API_PORT',
+          'NODE_ENV',
+          'RATE_LIMIT_MAX',
+          'RATE_LIMIT_TTL_MS',
+        ]),
+      )
+      expect(api).not.toContain('ENABLE_DOCS')
       for (const key of ['BETTER_AUTH_SECRET', 'BETTER_AUTH_URL'])
         expect(api.includes(key)).toBe(auth === 'better-auth')
       expect(tasks['@app/web#' + task].passThroughEnv).toEqual([
@@ -1244,6 +1258,15 @@ it('carries full-stack tooling and API add-ons into the handoff and quickstart',
   const api = JSON.parse(await read('custom/apps/api/package.json'))
   expect(api.scripts['format:check']).toBe('prettier --check src test')
   const plan = await read('custom/.better-nest/BUILD.md')
+  expect(plan).toContain("env.NODE_ENV !== 'production' || env.ENABLE_DOCS")
+  expect(await read('custom/README.md')).toContain('ENABLE_DOCS=true')
+  const tasks = JSON.parse(await read('custom/turbo.json')).tasks
+  for (const task of ['dev', 'start:prod']) {
+    expect(tasks['@app/api#' + task].passThroughEnv).toContain('ENABLE_DOCS')
+    expect(tasks['@app/web#' + task].passThroughEnv).not.toContain(
+      'ENABLE_DOCS',
+    )
+  }
   expect(plan).toContain('src/common/openapi/')
   expect(plan).toContain('ValidationPipe')
   expect(plan).not.toContain('StandardSchemaValidationPipe')

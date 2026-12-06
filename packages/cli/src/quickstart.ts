@@ -8,6 +8,7 @@ export function quickstart(
   start = false,
   pm = 'npm',
   postgres = true,
+  agentDocs?: string,
 ) {
   const env = fullstack ? 'apps/api/.env' : '.env'
   const install = frozenInstall(pm)
@@ -71,6 +72,17 @@ export function quickstart(
               : 'Email and password sessions are served at /api/auth. GET /me returns the signed-in email.',
           ]
         : []),
+      ...(agentDocs === undefined
+        ? []
+        : [
+            '## API defaults',
+            'Pino writes JSON request logs to stdout. Helmet sets HTTP security headers. The Nest rate limit defaults to 100 requests per client per handler in 60 seconds per process. Configure RATE_LIMIT_MAX and RATE_LIMIT_TTL_MS in the API environment.',
+            ...(agentDocs === 'none'
+              ? []
+              : [
+                  'Open /docs for the API reference and /openapi.json for its specification. With NODE_ENV=production, set ENABLE_DOCS=true and restart the API to publish both.',
+                ]),
+          ]),
       '## Production startup',
       ...(fullstack
         ? [

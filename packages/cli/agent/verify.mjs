@@ -48,6 +48,81 @@ async function waitUntil(description, check) {
   throw new Error(`Timed out waiting for ${description}`)
 }
 
+async function checkApiDefaults(startScript, startEnv) {
+  // Boot only the API for this probe, including in a Turbo workspace.
+  const probePort = String(await availablePort())
+  const probeEnv = {
+    ...startEnv,
+    NODE_ENV: 'production',
+    PORT: probePort,
+    API_PORT: probePort,
+    RATE_LIMIT_MAX: '2',
+    RATE_LIMIT_TTL_MS: '60000',
+  }
+  delete probeEnv.ENABLE_DOCS
+  let output = ''
+  const ready = startScript('start:prod', probeEnv, {
+    cwd: process.cwd(),
+    onOutput(chunk) {
+      output = (output + chunk).slice(-131072)
+    },
+  })
+  const probe = 'http://127.0.0.1:' + probePort
+  await ready(probe + '/health')
+  const secret = randomBytes(16).toString('hex')
+  const request = (route, headers) =>
+    fetch(probe + route, {
+      headers,
+      redirect: 'manual',
+      signal: AbortSignal.timeout(5000),
+    })
+  for (const status of [200, 200, 429]) {
+    const response = await request('/', {
+      authorization: 'Bearer ' + secret,
+      cookie: 'session=' + secret,
+    })
+    assert.equal(
+      response.status,
+      status,
+      'Expected configured global request limit',
+    )
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
+    assert.ok(
+      response.headers.get('content-security-policy'),
+      'Expected Helmet CSP',
+    )
+    await response.arrayBuffer()
+  }
+  for (const route of [
+    '/docs',
+    '/openapi.json',
+    '/docs/swagger-ui.css',
+    '/docs-yaml',
+    '/docs-json',
+  ])
+    assert.equal(
+      (await request(route)).status,
+      404,
+      'Production docs must be disabled by default: ' + route,
+    )
+  await waitUntil('Pino JSON request completion with status 429', () =>
+    output.split('\n').some((line) => {
+      if (!line.startsWith('{')) return false
+      try {
+        const record = JSON.parse(line)
+        return (
+          typeof record.level === 'number' &&
+          record.req?.method === 'GET' &&
+          record.res?.statusCode === 429
+        )
+      } catch {
+        return false
+      }
+    }),
+  )
+  assert.ok(!output.includes(secret), 'Request credentials appeared in logs')
+}
+
 async function checkSession(origin, meRoute = '/me') {
   const request = (route, options) =>
     fetch(origin + route, {
@@ -217,6 +292,7 @@ async function verify() {
   if (
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+      22,
     ].includes(config.recipeVersion) ||
     (config.recipeVersion >= 19 && typeof config.fullVerify !== 'boolean') ||
     (config.recipeVersion < 14 && config.pm !== 'npm') ||
@@ -665,6 +741,18 @@ async function exercise(config, manifest, focused = false) {
     for (const name of selected)
       assert.ok(dependencies[name], `Missing selected package: ${name}`)
     const sample = parseEnv(await readFile('.env.example', 'utf8'))
+    if (config.recipeVersion >= 22) {
+      assert.equal(
+        sample.ENABLE_DOCS,
+        config.docs === 'none' ? undefined : 'false',
+        '.env.example must match the documentation choice',
+      )
+      for (const key of ['RATE_LIMIT_MAX', 'RATE_LIMIT_TTL_MS'])
+        assert.ok(
+          Object.hasOwn(sample, key),
+          'Missing ' + key + ' in .env.example',
+        )
+    }
     if (config.recipeVersion >= 3 && config.recipeVersion < 6)
       checkEnvironmentExample(config, 'api', '.env.example', sample)
     for (const key of [
@@ -966,15 +1054,24 @@ async function exercise(config, manifest, focused = false) {
       }
     }
     const windows = process.platform === 'win32'
-    function startScript(script, variables) {
+    function startScript(script, variables, { cwd = root, onOutput } = {}) {
       let startError
       const app = upstream
         ? spawn(
             windows ? 'cmd.exe' : pm,
             windows ? ['/d', '/c', pm, 'run', script] : ['run', script],
-            { cwd: root, env: variables, detached: !windows, stdio: 'inherit' },
+            {
+              cwd,
+              env: variables,
+              detached: !windows,
+              stdio: onOutput ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+            },
           )
         : spawn('node', ['dist/main.js'], { env, stdio: 'inherit' })
+      if (onOutput) {
+        for (const stream of [app.stdout, app.stderr])
+          stream.setEncoding('utf8').on('data', onOutput)
+      }
       apps.push(app)
       app.once('error', (error) => {
         startError = error
@@ -995,7 +1092,13 @@ async function exercise(config, manifest, focused = false) {
     }
     const waitForRoute = startScript(
       fullstack ? 'start' : 'start:prod',
-      startEnv,
+      config.recipeVersion >= 22
+        ? {
+            ...startEnv,
+            NODE_ENV: 'production',
+            ...(config.docs === 'none' ? {} : { ENABLE_DOCS: 'true' }),
+          }
+        : startEnv,
     )
     await waitForRoute(origin + '/health')
     if (config.recipeVersion >= 3) {
@@ -1034,13 +1137,32 @@ async function exercise(config, manifest, focused = false) {
           )
           const ui = await fetch(origin + '/docs')
           assert.equal(ui.status, 200)
+          const html = await ui.text()
+          if (config.recipeVersion >= 22) {
+            assert.equal(
+              ui.headers.get('x-content-type-options'),
+              'nosniff',
+              'Register Helmet before the documentation middleware',
+            )
+            const csp = ui.headers.get('content-security-policy')
+            assert.ok(csp, 'Expected Helmet CSP on the documentation UI')
+            if (config.docs === 'scalar') {
+              const nonce = /<script\b[^>]*\bnonce=["']([^"']+)["']/i.exec(
+                html,
+              )?.[1]
+              assert.ok(
+                nonce && csp.includes("'nonce-" + nonce + "'"),
+                'Expected a Scalar script nonce allowed by its CSP',
+              )
+            }
+          }
           if (config.docs === 'swagger') {
             const css = await fetch(origin + '/docs/swagger-ui.css')
             assert.equal(css.status, 200)
             assert.match(css.headers.get('content-type') ?? '', /text\/css/i)
           }
           assert.match(
-            await ui.text(),
+            html,
             config.docs === 'swagger' ? /swagger-ui/i : /scalar/i,
           )
         }
@@ -1131,6 +1253,8 @@ async function exercise(config, manifest, focused = false) {
         'The signed-up account was not persisted in the test database',
       )
     }
+    if (config.recipeVersion >= 22)
+      await checkApiDefaults(startScript, startEnv)
     if (focused) {
       console.log(
         'Verified installed API: production build, readiness, validation and selected integrations.',

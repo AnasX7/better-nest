@@ -204,6 +204,28 @@ if (nestConfig) {
   delete raw.API_PORT
   delete raw.PORT
   assert.equal(parse(raw).PORT, fullstack ? 3001 : 3000)
+  if (config.recipeVersion >= 22) {
+    for (const [key, fallback] of [
+      ['RATE_LIMIT_MAX', 100],
+      ['RATE_LIMIT_TTL_MS', 60000],
+    ]) {
+      assert.equal(parse({ ...raw, [key]: undefined })[key], fallback)
+      assert.throws(() => parse({ ...raw, [key]: '0' }))
+    }
+    if (config.docs !== 'none') {
+      const production = { ...raw, NODE_ENV: 'production' }
+      for (const value of [undefined, 'false', 'true'])
+        assert.equal(
+          parse({ ...production, ENABLE_DOCS: value }).ENABLE_DOCS,
+          value === 'true',
+          'Invalid ENABLE_DOCS parsing',
+        )
+      assert.throws(() => parse({ ...production, ENABLE_DOCS: 'invalid' }))
+    } else
+      assert.ok(
+        !Object.hasOwn(parse({ ...raw, ENABLE_DOCS: 'true' }), 'ENABLE_DOCS'),
+      )
+  }
   const fixture = await Test.createTestingModule({
     imports: [AppModule],
   }).compile()
@@ -231,7 +253,17 @@ if (nestConfig) {
         config.validation === 'zod'
           ? [StandardSchemaValidationPipe, ValidationPipe]
           : [ValidationPipe, StandardSchemaValidationPipe]
-      const pipes = fixture.get(ApplicationConfig).getGlobalPipes()
+      const application = fixture.get(ApplicationConfig)
+      if (config.recipeVersion >= 22) {
+        const { ThrottlerGuard } = projectRequire('@nestjs/throttler')
+        assert.ok(
+          application
+            .getGlobalGuards()
+            .some((guard) => guard instanceof ThrottlerGuard),
+          'Register ThrottlerGuard globally via APP_GUARD',
+        )
+      }
+      const pipes = application.getGlobalPipes()
       assert.ok(
         pipes.some((pipe) => pipe instanceof selected),
         'Missing global ' + selected.name,

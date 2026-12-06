@@ -67,7 +67,7 @@
       "scalar": {
         "label": "Scalar",
         "url": "https://guides.scalar.com/scalar/scalar-api-references/integrations/nestjs",
-        "instruction": "In src/common/openapi/setup-openapi.ts export setupOpenApi(app). Generate the specification with @nestjs/swagger DocumentBuilder and SwaggerModule.createDocument. Expose JSON at /openapi.json with Swagger UI disabled. Serve Scalar at /docs with @scalar/nestjs-api-reference using its installed adapter-specific instructions. On Express use the default middleware. For Fastify and native Node use its raw ServerResponse mode (withFastify: true in 1.2.x). Call the helper from main.ts before listen and exercise the rendered reference and specification."
+        "instruction": "In src/common/openapi/setup-openapi.ts export setupOpenApi(app). Generate the specification with @nestjs/swagger DocumentBuilder and SwaggerModule.createDocument. Expose JSON at /openapi.json with Swagger UI disabled. Serve Scalar at /docs with @scalar/nestjs-api-reference using its installed adapter-specific instructions. On Express use the default middleware. For Fastify and native Node use its raw ServerResponse mode (withFastify: true in 1.2.x). Call the helper from main.ts before listen and exercise the rendered reference and specification. For Scalar's inline bootstrap, generate a fresh cryptographic nonce for each docs HTML response, set a docs-only CSP allowing the nonce in script-src, and pass the same nonce to apiReference. Keep Helmet's remaining directives and headers. Use the renderer's nonce-compatible bundle and disable external default fonts. Confirm browser scripts can run under this policy."
       }
     },
     "default": "none"

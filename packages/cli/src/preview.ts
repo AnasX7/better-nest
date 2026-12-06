@@ -526,7 +526,7 @@ export async function preview(
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 21,
+    recipeVersion: 22,
     fullVerify: Boolean(options.fullVerify || fullstack),
     setupId: randomUUID(),
     projectName,
@@ -545,9 +545,11 @@ export async function preview(
   const { target, local: handoff, pending } = setupPaths(projectName)
   const recipes = [
     'build',
+    'api-defaults',
     http,
     db === 'none' ? 'no-database' : db + '-' + orm,
   ]
+  if (selected.docs !== 'none') recipes.push('openapi')
   if (fullstack) recipes.unshift('fullstack', frontend)
   if (auth === 'better-auth') {
     recipes.push('better-auth', 'better-auth-' + orm)
@@ -726,6 +728,7 @@ export async function resume(args: string[]) {
     saved.projectName !== projectName ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
+      22,
     ].includes(saved.recipeVersion) ||
     (saved.recipeVersion >= 10 &&
       (saved.arch === 'monorepo'
