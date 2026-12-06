@@ -11,12 +11,15 @@ The ultimate CLI tool for scaffolding modern, production-ready NestJS applicatio
 
 `bn my-app` and `bn new my-app` use fixed templates bundled with the CLI. Use `bn my-app --mode agent` to build with official initializers and an agent. The Codex skill selects agent mode automatically. The existing `bn preview my-app` command also selects agent mode.
 
-Both modes offer the same stack choices: standalone API or full-stack Turborepo with Next.js or TanStack Start, Express/Fastify/native Node, PostgreSQL with Drizzle or Prisma 7, optional Better Auth, Zod or class-validator, optional Swagger UI or Scalar, npm/pnpm/Bun and Prettier or Oxfmt with Oxlint.
+Both modes support standalone API or full-stack Turborepo with Next.js or TanStack Start, Express/Fastify/native Node, PostgreSQL with Drizzle or Prisma 7, optional Better Auth, Zod or class-validator, optional Swagger UI or Scalar, npm/pnpm/Bun and Prettier or Oxfmt with Oxlint.
 
 ```sh
 bn my-api --mode fixed --http node --orm prisma --docs swagger --yes
 bn my-app --mode agent --setup fullstack --frontend next
+bn my-api --mode agent --db none
 ```
+
+Agent mode also offers **No database** (`--db none`). This skips the ORM and Better Auth questions. The API serves `/health` without external services.
 
 Fixed mode uses pinned direct dependencies, writes the selected manager’s lockfile, and sets up a local environment. See the generated README for migrations and startup. Use `--no-install` for a lockfile-only scaffold. In fixed mode, `--agent codex|claude|cursor` selects the client for project MCP configuration. Installed builds also add the upstream Nest skills and the skills for selected auth and ORM integrations. The v1 workflow is available via `bn legacy <name>`.
 

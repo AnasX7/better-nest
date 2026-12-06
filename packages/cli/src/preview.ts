@@ -237,12 +237,22 @@ export async function preview(
       default: stack.http as string,
       options: httpOptions,
     },
+    db: {
+      message: 'Database',
+      default: stack.db as string,
+      options: [
+        { value: 'postgres', label: 'PostgreSQL' },
+        { value: 'none', label: 'No database' },
+      ],
+    },
     orm: {
+      when: { db: 'postgres' },
       message: 'PostgreSQL ORM',
       default: stack.orm as string,
       options: ormOptions,
     },
     auth: {
+      when: { db: 'postgres' },
       message: 'Authentication',
       default: 'better-auth',
       options: authOptions,
@@ -304,6 +314,10 @@ export async function preview(
   const fixed = options.mode === 'fixed'
   if (fixed && (options.handoff || options.fullVerify))
     throw new Error('--handoff and --full-verify require --mode agent.')
+  if (fixed && options.db === 'none')
+    throw new Error('The no-database option requires --mode agent.')
+  if (fixed)
+    fields.db.options = fields.db.options.filter((o) => o.value === 'postgres')
   if (options.choicesJson) {
     console.log(
       JSON.stringify(
@@ -337,6 +351,7 @@ export async function preview(
     options.setup ?? (options.frontend ? 'fullstack' : fields.setup.default)
   let frontend: string = options.frontend ?? fields.frontend.default
   let http: string = options.http ?? fields.http.default
+  let db: string = options.db ?? fields.db.default
   let orm: string = options.orm ?? fields.orm.default
   let auth: string = options.auth ?? fields.auth.default
   const selected: Record<string, string> = {}
@@ -411,8 +426,22 @@ export async function preview(
     )
       frontend = await askChoice(fields.frontend, frontend)
     if (!options.yes && !options.http) http = await askChoice(fields.http, http)
-    if (!options.yes && !options.orm) orm = await askChoice(fields.orm, orm)
-    if (!options.yes && !options.auth) auth = await askChoice(fields.auth, auth)
+    if (!fixed && !options.yes && !options.db)
+      db = await askChoice(fields.db, db)
+    if (db === 'none') {
+      if (options.orm || options.auth === 'better-auth')
+        throw new Error('--orm and --auth better-auth require PostgreSQL.')
+      orm = 'none'
+      auth = 'none'
+    } else {
+      if (orm === 'none') {
+        orm = options.orm ?? fields.orm.default
+        auth = options.auth ?? fields.auth.default
+      }
+      if (!options.yes && !options.orm) orm = await askChoice(fields.orm, orm)
+      if (!options.yes && !options.auth)
+        auth = await askChoice(fields.auth, auth)
+    }
     for (const key of Object.keys(tooling)) {
       if (!options.yes && !options[key])
         selected[key] = await askChoice(toolFields[key], selected[key])
@@ -429,7 +458,7 @@ export async function preview(
     mcpSummary =
       fixed && agent === 'other'
         ? 'No agent-specific MCP configuration.'
-        : `MCP servers: ${serverNames} → ${destination}. ${orm === 'prisma' ? 'Prisma' : 'Drizzle Kit'} MCP is conditional on the installed CLI.`
+        : `MCP servers: ${serverNames} → ${destination}.${db === 'postgres' ? ' ' + (orm === 'prisma' ? 'Prisma' : 'Drizzle Kit') + ' MCP is conditional on the installed CLI.' : ''}`
     if (options.yes) break
     note(
       [
@@ -440,7 +469,9 @@ export async function preview(
           http,
           stack.api === 'none' ? 'REST' : stack.api,
           selected.validation,
-          stack.db + ' + ' + ormOptions.find((o) => o.value === orm)!.label,
+          db === 'none'
+            ? 'No database'
+            : db + ' + ' + ormOptions.find((o) => o.value === orm)!.label,
           selected.pm,
           'oxlint + ' + selected.formatter,
           'API docs: ' + selected.docs,
@@ -455,8 +486,8 @@ export async function preview(
       !cli.args[0] ||
       (!options.setup && !options.frontend) ||
       !options.http ||
-      !options.orm ||
-      !options.auth ||
+      (!fixed && !options.db) ||
+      (db === 'postgres' && (!options.orm || !options.auth)) ||
       Object.keys(tooling).some((key) => !options[key]) ||
       (setup === 'fullstack' && !options.frontend)
     )
@@ -495,12 +526,13 @@ export async function preview(
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 20,
+    recipeVersion: 21,
     fullVerify: Boolean(options.fullVerify || fullstack),
     setupId: randomUUID(),
     projectName,
     ...stack,
     ...selected,
+    db,
     orm,
     lint: 'oxlint',
     addons: selected.docs === 'none' ? [] : [selected.docs],
@@ -511,7 +543,11 @@ export async function preview(
     install: options.install,
   }
   const { target, local: handoff, pending } = setupPaths(projectName)
-  const recipes = ['build', http, stack.db + '-' + orm]
+  const recipes = [
+    'build',
+    http,
+    db === 'none' ? 'no-database' : db + '-' + orm,
+  ]
   if (fullstack) recipes.unshift('fullstack', frontend)
   if (auth === 'better-auth') {
     recipes.push('better-auth', 'better-auth-' + orm)
@@ -546,12 +582,12 @@ export async function preview(
     '## Build order',
     '1. Resolve the latest compatible stable releases for the selected stack. Check their engines and peers. Reuse matching release-specific guidance below. For an unfamiliar integration, an agent with delegation support may ask one read-only subagent to check the maintainer docs while the primary agent implements independent files.',
     '2. The primary agent owns all edits. Group dependency changes into one development install at the root (lockfile only for --no-install), initialize the local environment and implement the selected recipes.',
-    '3. Generate the selected schemas and migrations. Keep the unit and e2e tests in the project. Run the final verifier once and fix any failures it reports.',
+    '3. Keep the unit and e2e tests in the project. Run the final verifier once and fix any failures it reports.',
     !options.install
       ? 'Runtime checks are deferred by --no-install.'
       : config.fullVerify
-        ? 'Full verification uses a clean install and exercises the generated tests, production HTTP behavior and database outages.'
-        : 'Focused verification reuses installed dependencies, builds the API, applies migrations and exercises the selected HTTP behavior. Finish after that smoke test passes.',
+        ? 'Full verification uses a clean install and exercises the generated tests, production HTTP behavior and any selected database outage checks.'
+        : 'Focused verification reuses installed dependencies, builds the API and exercises the selected HTTP behavior. Finish after that smoke test passes.',
     ...instructions,
     '## Confirmed tooling and add-ons',
     'Run package scripts and installs with the confirmed package manager. Make lint run Oxlint and use the selected formatter in each app. Remove previous linter packages, scripts and configs. Exclude generated schemas, routes, migrations and build outputs from formatting so regeneration stays reproducible. The final verifier runs format:check and lint before the production build.',
@@ -680,11 +716,16 @@ export async function resume(args: string[]) {
           saved.docs === 'none' ? [] : [saved.docs],
         ))) ||
     (saved.recipeVersion >= 16 &&
-      !ormOptions.some((o) => o.value === saved.orm)) ||
+      !(saved.db === 'postgres'
+        ? ormOptions.some((o) => o.value === saved.orm)
+        : saved.recipeVersion >= 21 &&
+          saved.db === 'none' &&
+          saved.orm === 'none' &&
+          saved.auth === 'none')) ||
     (saved.recipeVersion >= 19 && typeof saved.fullVerify !== 'boolean') ||
     saved.projectName !== projectName ||
     ![
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
     ].includes(saved.recipeVersion) ||
     (saved.recipeVersion >= 10 &&
       (saved.arch === 'monorepo'
@@ -781,7 +822,7 @@ async function continueBuild(
 export function verify(args: string[]) {
   const cli = new Command('bn verify')
     .description(
-      'Build and smoke-test the current preview project using disposable PostgreSQL',
+      'Build and smoke-test the current preview project with the selected integrations',
     )
     .option('--full', 'Run the clean-install, quickstart and full test checks')
     .parse(args, { from: 'user' })

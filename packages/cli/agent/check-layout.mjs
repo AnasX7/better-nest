@@ -65,6 +65,7 @@ if (config.recipeVersion >= 18) {
   )
 }
 const withAuth = config.auth === 'better-auth'
+const postgres = config.db !== 'none'
 const prisma = config.orm === 'prisma'
 const rootPrisma = prisma && config.recipeVersion >= 17
 const authSchema = prisma
@@ -79,18 +80,25 @@ const required = [
   'app.module.ts',
   'app.controller.ts',
   ...(nestConfig
-    ? ['config/env.validation.ts', 'config/env.cli.ts']
+    ? ['config/env.validation.ts', ...(postgres ? ['config/env.cli.ts'] : [])]
     : ['config/env.ts']),
-  'database/database.module.ts',
-  ...(rootPrisma
-    ? ['database/prisma.service.ts', 'database/generated/client.ts']
-    : [
-        'database/database.ts',
-        prisma ? 'database/schema/schema.prisma' : 'database/schema/index.ts',
-      ]),
+  ...(postgres ? ['database/database.module.ts'] : []),
+  ...(!postgres
+    ? []
+    : rootPrisma
+      ? ['database/prisma.service.ts', 'database/generated/client.ts']
+      : [
+          'database/database.ts',
+          prisma ? 'database/schema/schema.prisma' : 'database/schema/index.ts',
+        ]),
   'health/health.module.ts',
   'health/health.controller.ts',
 ]
+if (!postgres)
+  assert.ok(
+    !source.includes('database') && !source.includes('config/env.cli.ts'),
+    'Unexpected database files in src',
+  )
 if (config.recipeVersion === 11) required.push('config/env.config.ts')
 if (withAuth)
   required.push(
@@ -171,8 +179,10 @@ function checkEnv(env) {
     'Export the validated env with a numeric PORT',
   )
   assert.ok(
-    env.DATABASE_URL === process.env.DATABASE_URL,
-    'env must expose the configured DATABASE_URL',
+    postgres
+      ? env.DATABASE_URL === process.env.DATABASE_URL
+      : !Object.hasOwn(env, 'DATABASE_URL'),
+    'DATABASE_URL in the validated environment must match the database choice',
   )
   for (const key of ['BETTER_AUTH_URL', 'BETTER_AUTH_SECRET'])
     assert.ok(
@@ -234,9 +244,10 @@ if (nestConfig) {
     if (directSchema) {
       const { ConfigService } = projectRequire('@nestjs/config')
       const configService = fixture.get(ConfigService)
-      const { readCliEnv } = await compiled('config/env.cli.js')
       const expected = parse(process.env)
-      const cli = readCliEnv()
+      const cli = postgres
+        ? (await compiled('config/env.cli.js')).readCliEnv()
+        : undefined
       const namespaced = config.recipeVersion >= 13
       const env = namespaced ? configService.getOrThrow('env') : undefined
       if (namespaced) {
@@ -253,15 +264,24 @@ if (nestConfig) {
             expected[key],
           'Nest configuration differs for ' + key,
         )
-        assert.ok(
-          cli[key] === expected[key],
-          'CLI configuration differs for ' + key,
-        )
+        if (postgres)
+          assert.ok(
+            cli[key] === expected[key],
+            'CLI configuration differs for ' + key,
+          )
       }
       assert.throws(() => parse({ ...raw, PORT: '65536' }))
-      assert.throws(() =>
-        parse({ ...raw, DATABASE_URL: 'https://example.test' }),
-      )
+      if (postgres)
+        assert.throws(() =>
+          parse({ ...raw, DATABASE_URL: 'https://example.test' }),
+        )
+      else
+        assert.ok(
+          !Object.hasOwn(
+            parse({ ...raw, DATABASE_URL: 'unused' }),
+            'DATABASE_URL',
+          ),
+        )
       if (withAuth)
         assert.throws(() => parse({ ...raw, BETTER_AUTH_SECRET: '' }))
     } else {

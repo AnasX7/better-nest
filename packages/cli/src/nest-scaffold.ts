@@ -29,6 +29,7 @@ export interface ScaffoldSettings {
   auth: string
   frontend?: string
   pm?: string
+  db?: string
   orm?: string
   formatter?: string
   arch: string
@@ -196,6 +197,7 @@ export async function scaffoldNest(
       sessions,
       start,
       pm,
+      { postgres: settings.db !== 'none' },
     )
     if (git) execFileSync('git', ['init', '--quiet'], { cwd: stage })
   } else {
@@ -269,7 +271,14 @@ export async function scaffoldNest(
   )
   await writeFile(
     path.join(stage, 'README.md'),
-    quickstart(projectName, fullstack, sessions, start, pm),
+    quickstart(
+      projectName,
+      fullstack,
+      sessions,
+      start,
+      pm,
+      settings.db !== 'none',
+    ),
   )
   await writeProjectMcp(stage, client, servers)
   if ((settings.recipeVersion ?? 0) >= 15) {

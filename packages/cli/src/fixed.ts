@@ -241,8 +241,7 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
         sessions,
         start,
         pm,
-        'fixed',
-        prisma,
+        { mode: 'fixed', prismaBuild: prisma },
       )
     }
     for (const dir of fullstack ? [api, web] : [api]) {

@@ -24,12 +24,15 @@ npx create-better-nest@latest
 
 `bn my-app` and `bn new my-app` use fixed templates bundled with the CLI. Use `bn my-app --mode agent` to build with official initializers and an agent. The Codex skill selects agent mode automatically. The existing `bn preview my-app` command also selects agent mode.
 
-Both modes offer the same stack choices: standalone API or full-stack Turborepo with Next.js or TanStack Start, Express/Fastify/native Node, PostgreSQL with Drizzle or Prisma 7, optional Better Auth, Zod or class-validator, optional Swagger UI or Scalar, npm/pnpm/Bun and Prettier or Oxfmt with Oxlint.
+Both modes support standalone API or full-stack Turborepo with Next.js or TanStack Start, Express/Fastify/native Node, PostgreSQL with Drizzle or Prisma 7, optional Better Auth, Zod or class-validator, optional Swagger UI or Scalar, npm/pnpm/Bun and Prettier or Oxfmt with Oxlint.
 
 ```sh
 bn my-api --mode fixed --http node --orm prisma --docs swagger --yes
 bn my-app --mode agent --setup fullstack --frontend next
+bn my-api --mode agent --db none
 ```
+
+Agent mode also offers **No database** (`--db none`). This skips the ORM and Better Auth questions. The API serves `/health` without external services.
 
 Fixed mode uses pinned direct dependencies, writes the selected manager’s lockfile, and sets up a local environment. See the generated README for migrations and startup. Use `--no-install` for a lockfile-only scaffold. In fixed mode, `--agent codex|claude|cursor` selects the client for project MCP configuration. Installed builds also add the upstream Nest skills and the skills for selected auth and ORM integrations. The v1 workflow is available via `bn legacy <name>`.
 
@@ -45,7 +48,7 @@ npm link
 bn my-api --mode agent
 ```
 
-Choose Codex, Claude Code, Cursor or Other, then choose the setup, HTTP adapter, ORM and authentication. A recognized active agent session skips the client question. All preview setups use PostgreSQL and Oxlint. Choose Drizzle (default) or Prisma ORM 7 with `--orm drizzle|prisma`. Both support Better Auth. Choose npm (default), pnpm or Bun, Oxfmt (default) or Prettier, and Zod Standard Schema (default) or class-validator for HTTP requests. The API documentation add-on offers Swagger UI or Scalar at `/docs` with the schema at `/openapi.json`. Documentation is off by default. Nest Config validates the API environment at startup with the Zod schema in `src/config/env.validation.ts` and exposes the parsed object under `env`. The selected ORM and Better Auth CLI use the same schema. Better Nest runs the official initializers and installs Nest skills. Prisma projects also receive the Prisma CLI and Client skills. Selecting Better Auth adds its email/password and auth skills. During setup the agent reads the confirmed choices and build guide from the temporary, Git-ignored `.better-nest/` inside the app. The final setup check removes that entire directory. The root package.json identifies the agent-first workflow so legacy add-on commands can recognize a cloned project.
+Choose Codex, Claude Code, Cursor or Other, then choose the setup, HTTP adapter and database. With PostgreSQL, choose the ORM and authentication. A recognized active agent session skips the client question. PostgreSQL is the default database. All preview setups use Oxlint. Choose Drizzle (default) or Prisma ORM 7 with `--orm drizzle|prisma`. Both support Better Auth. Choose npm (default), pnpm or Bun, Oxfmt (default) or Prettier, and Zod Standard Schema (default) or class-validator for HTTP requests. The API documentation add-on offers Swagger UI or Scalar at `/docs` with the schema at `/openapi.json`. Documentation is off by default. Nest Config validates the API environment at startup with the Zod schema in `src/config/env.validation.ts` and exposes the parsed object under `env`. The selected ORM and Better Auth CLI use the same schema. Better Nest runs the official initializers and installs Nest skills. Prisma projects also receive the Prisma CLI and Client skills. Selecting Better Auth adds its email/password and auth skills. During setup the agent reads the confirmed choices and build guide from the temporary, Git-ignored `.better-nest/` inside the app. The final setup check removes that entire directory. The root package.json identifies the agent-first workflow so legacy add-on commands can recognize a cloned project.
 
 Drizzle projects keep schemas in `src/database/schema/` and migrations in `drizzle/`. Selecting Better Auth adds `src/auth/` for the Nest integration, shared configuration and CLI entry point. Its generated models live in `src/database/schema/auth.schema.ts` for Drizzle or `prisma/models/auth.prisma` for Prisma. Prisma projects keep `prisma/schema.prisma` and `prisma/migrations/` at the API root. The Nest DatabaseModule exports PrismaService from `src/database/prisma.service.ts`. The generated client lives in `src/database/generated/`. The session example is `GET /me` on `AppController`. Auth-free projects expose the public root and health endpoints.
 
@@ -59,20 +62,20 @@ The client choice determines the MCP file: Codex uses `.codex/config.toml`, Clau
 
 After deleting a test app, run `bn preview <name>` to use the same name again. A completed handoff from an older release can stay in the parent folder. To continue an interrupted build with its saved choices, use `bn resume <name>` from the app’s parent directory.
 
-The agent runs setup verification once. Standalone API setups reuse the installed dependencies in a scratch checkout and check formatting, lint, the production build, migrations and selected HTTP routes with disposable PostgreSQL. Use `bn preview my-api --full-verify` to also check a clean install, regeneration, unit and end-to-end tests, the dev quickstart and database outages. Full-stack setups run full verification by default. Full-stack builds also exercise both apps in Chromium. This requires the selected package manager, a compatible Node.js release and local Docker. Full-stack browser tooling uses npm. With `--no-install`, setup checks the selected lockfile and reports that runtime checks were skipped. Failed checks retain the temporary files for retry. After setup, use the scripts in the app’s README.
+The agent runs setup verification once. Standalone API setups reuse the installed dependencies in a scratch checkout and check formatting, lint, the production build and selected HTTP routes. PostgreSQL setups also apply migrations against a disposable database. Use `bn preview my-api --full-verify` to also check a clean install, regeneration, unit and end-to-end tests, the dev quickstart and database outages. Full-stack setups run full verification by default. Full-stack builds also exercise both apps in Chromium. This requires the selected package manager, a compatible Node.js release and local Docker for PostgreSQL setups. Full-stack browser tooling uses npm. With `--no-install`, setup checks the selected lockfile and reports that runtime checks were skipped. Failed checks retain the temporary files for retry. After setup, use the scripts in the app’s README.
 
 ### Setup coverage
 
-| Layout                                    | Legacy CLI (`bn new`) | Agent-first preview (`bn preview`)                                                                                                 |
-| ----------------------------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Standalone Nest API                       | Available             | Express, Fastify or native Node HTTP with PostgreSQL, Drizzle or Prisma 7 and the selected tooling. Optional Better Auth sessions. |
-| Standalone Nest API + TanStack Router SPA | Available             | Deferred                                                                                                                           |
-| Turborepo with only the Nest API          | Available             | Deferred                                                                                                                           |
-| Turborepo with Next.js                    | Available             | Nest + Next.js App Router                                                                                                          |
-| Turborepo with TanStack Start             | Available             | Nest + TanStack Start SSR                                                                                                          |
-| Turborepo with TanStack Router SPA        | Available             | Deferred                                                                                                                           |
+| Layout                                    | Legacy CLI (`bn new`) | Agent-first preview (`bn preview`)                                                                                             |
+| ----------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Standalone Nest API                       | Available             | Express, Fastify or native Node HTTP, with no database or PostgreSQL using Drizzle or Prisma 7. Optional Better Auth sessions. |
+| Standalone Nest API + TanStack Router SPA | Available             | Deferred                                                                                                                       |
+| Turborepo with only the Nest API          | Available             | Deferred                                                                                                                       |
+| Turborepo with Next.js                    | Available             | Nest + Next.js App Router                                                                                                      |
+| Turborepo with TanStack Start             | Available             | Nest + TanStack Start SSR                                                                                                      |
+| Turborepo with TanStack Router SPA        | Available             | Deferred                                                                                                                       |
 
-Docker/Compose and Husky are the selectable legacy add-ons. The preview configures documentation MCPs automatically. Its database verifier uses local Docker.
+Docker/Compose and Husky are the selectable legacy add-ons. The preview configures documentation MCPs automatically. Its database verifier uses local Docker for PostgreSQL setups.
 
 On a local machine, build two fresh projects using the same CLI with `--auth better-auth` and `--auth none`. The verifier checks the selected dependencies, layout, database and routes, including the absence of auth in the plain API.
 

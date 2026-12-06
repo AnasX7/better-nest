@@ -29,6 +29,9 @@ export function checkPackage(pkg, config, scope, file) {
     (config.orm !== 'drizzle' || scope !== 'api')
       ? ['drizzle-orm', 'drizzle-kit', '@better-auth/drizzle-adapter']
       : []),
+    ...(config.db === 'none'
+      ? ['pg', '@types/pg', 'postgres', '@nestjs/drizzle']
+      : []),
     'mongoose',
     '@nestjs/mongoose',
     'better-sqlite3',
@@ -88,6 +91,12 @@ export function checkPackage(pkg, config, scope, file) {
       !Object.hasOwn(dependencies, name),
       `Unselected dependency ${name} in ${file}`,
     )
+  if (config.db === 'none')
+    for (const name of Object.keys(pkg.scripts ?? {}))
+      assert.ok(
+        !name.startsWith('db:'),
+        `Unexpected database script ${name} in ${file}`,
+      )
   if (config.auth === 'none') {
     for (const name of [
       'auth',
@@ -115,6 +124,8 @@ export function checkEnvironmentExample(config, scope, file, settings) {
       (config.recipeVersion >= 6 && /^(MONGO(?:DB)?_|SQLITE_)/.test(name)) ||
       (scope === 'api' && key.startsWith('NEXT_PUBLIC_')) ||
       (config.auth === 'none' && name.startsWith('BETTER_AUTH_')) ||
+      (config.db === 'none' &&
+        (name === 'DATABASE_URL' || name.startsWith('POSTGRES_'))) ||
       ((scope === 'web' || key.startsWith('NEXT_PUBLIC_')) &&
         ['DATABASE_URL', 'BETTER_AUTH_SECRET'].includes(name))
     assert.ok(!unselected, `Unselected setting ${key} in ${file}`)
@@ -184,7 +195,9 @@ fs.writeFileSync(path.join(__dirname, process.argv[2] + '.json'), JSON.stringify
         for (const key of Object.keys(values)) {
           const needed =
             scope === 'api' &&
-            (key === 'DATABASE_URL' || config.auth === 'better-auth')
+            (key === 'DATABASE_URL'
+              ? config.db !== 'none'
+              : config.auth === 'better-auth')
           assert.equal(
             states[key],
             needed ? 'forwarded' : 'absent',

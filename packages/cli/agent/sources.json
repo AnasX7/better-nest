@@ -7,6 +7,9 @@
     "Zod": "https://zod.dev",
     "Zod documentation MCP": "https://mcp.inkeep.com/zod/mcp"
   },
+  "no-database": {
+    "Nest controllers": "https://docs.nestjs.com/controllers"
+  },
   "fastify": {
     "Nest Fastify integration": "https://docs.nestjs.com/http/performance#fastify-adapter",
     "Fastify": "https://fastify.dev/docs/latest/"

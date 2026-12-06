@@ -1,5 +1,7 @@
 ## PostgreSQL with Drizzle
 
+Add `DATABASE_URL: z.url({ protocol: /^postgres(?:ql)?$/ })` to envSchema. Document local PostgreSQL via Docker and connecting to an existing database in the quickstart.
+
 Inject `ConfigService<{ env: Env }, true>` into the database provider. Read `const env = config.get('env', { infer: true })` and construct the pool from env.DATABASE_URL in the constructor. In drizzle.config.ts call readCliEnv() and use its DATABASE_URL for Drizzle Kit. Generate and include executable SQL migrations plus Drizzle metadata. The db:migrate script must apply committed migrations on an empty PostgreSQL database. Close the pool when the application shuts down. GET /health must query the database and report success only when that query works. Ensure the first migration creates an application or migration-tracking table even for a fresh API without auth. Handle idle pool errors and bound connection timeouts. When PostgreSQL goes offline, keep the HTTP server running and return a 5xx response from the health check within five seconds.
 
 Use the installed drizzle-kit CLI for db:generate (generate) and db:migrate (migrate). Configure the PostgreSQL dialect, include all schema exports, and store migrations in drizzle/. Run Better Auth schema generation first when selected. Run db:generate and include its SQL and metadata. Full verification reruns generation to check for drift. For a new API without application tables use the supported Drizzle Kit custom-migration command if an initial migration is needed.

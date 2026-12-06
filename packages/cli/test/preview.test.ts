@@ -89,7 +89,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 20,
+    recipeVersion: 21,
     fullVerify: false,
     projectName: 'demo',
     arch: 'standalone',
@@ -120,6 +120,78 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
   )
   expect(await readdir(handoff)).toContain('check-layout.mjs')
   expect(result.stdout).toContain('BUILD.md')
+})
+
+it('isolates a no-database full-stack build after a PostgreSQL and auth build', async () => {
+  const root = await workspace()
+  const catalog = JSON.parse(run(root, '--choices-json').stdout).fields
+  expect(catalog.db.default).toBe('postgres')
+  expect(catalog.auth.when).toEqual({ db: 'postgres' })
+  expect(catalog.orm.when).toEqual({ db: 'postgres' })
+  const sessions = run(
+    root,
+    'sessions',
+    '--yes',
+    '--agent',
+    'codex',
+    '--handoff',
+  )
+  expect(sessions.status, sessions.stderr).toBe(0)
+  const first = await readFile(
+    path.join(root, 'sessions/.better-nest/BUILD.md'),
+    'utf8',
+  )
+  expect(first).toContain('createAuth(database.db, env)')
+  const second = run(
+    root,
+    'plain',
+    '--yes',
+    '--db',
+    'none',
+    '--setup',
+    'fullstack',
+    '--agent',
+    'codex',
+    '--handoff',
+  )
+  expect(second.status, second.stderr).toBe(0)
+  const dir = path.join(root, 'plain')
+  const read = (file: string) => readFile(path.join(dir, file), 'utf8')
+  expect(JSON.parse(await read('.better-nest/better-nest.json'))).toMatchObject(
+    { db: 'none', orm: 'none', auth: 'none' },
+  )
+  expect(await read('.better-nest/BUILD.md')).toContain('public liveness check')
+  for (const file of [
+    'README.md',
+    '.better-nest/BUILD.md',
+    'turbo.json',
+    '.codex/config.toml',
+  ])
+    expect(await read(file)).not.toMatch(
+      /DATABASE_URL|BETTER_AUTH_SECRET|drizzle-kit|prisma migrate|better_auth_docs|db:migrate/,
+    )
+  const stale = path.join(dir, 'apps/api/.env')
+  await writeFile(stale, 'DATABASE_URL=postgresql://localhost/leftover')
+  const verify = spawnSync('node', ['.better-nest/verify.mjs'], {
+    cwd: dir,
+    encoding: 'utf8',
+  })
+  expect(verify.stderr).toContain(
+    'Unselected setting DATABASE_URL in apps/api/.env',
+  )
+  await rm(stale)
+  expect(runCli(root, 'resume', 'plain', '--handoff').status).toBe(0)
+  for (const flags of [
+    ['--orm', 'prisma'],
+    ['--auth', 'better-auth'],
+  ])
+    expect(
+      run(root, 'bad', '--yes', '--db', 'none', ...flags).stderr,
+    ).toContain('require PostgreSQL')
+  expect(runCli(root, 'bad', '--yes', '--db', 'none').stderr).toContain(
+    'requires --mode agent',
+  )
+  expect(await readdir(root)).not.toContain('bad')
 })
 
 it('saves full verification when requested for a standalone API', async () => {
@@ -1263,11 +1335,12 @@ it.each(['standalone', 'fullstack'])(
     }
     const values: Record<string, string> = {}
     for (const [key, field] of Object.entries<{
-      when?: { setup: string }
+      when?: Record<string, string>
       options: { value: string }[]
       default: string
     }>(catalog.fields)) {
-      if (field.when && setup !== field.when.setup) continue
+      if (Object.entries(field.when ?? {}).some(([k, v]) => values[k] !== v))
+        continue
       const value = overrides[key] ?? field.default
       expect(field.options.map((option) => option.value)).toContain(value)
       values[key] = value
@@ -1311,9 +1384,14 @@ it.each(['standalone', 'fullstack'])(
 
 it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling choices', async () => {
   const root = await workspace()
-  expect(JSON.parse(runCli(root, '--choices-json').stdout).fields).toEqual(
-    JSON.parse(runCli(root, '--mode', 'agent', '--choices-json').stdout).fields,
-  )
+  const fixed = JSON.parse(runCli(root, '--choices-json').stdout).fields
+  const agent = JSON.parse(
+    runCli(root, '--mode', 'agent', '--choices-json').stdout,
+  ).fields
+  expect(fixed.db.options.map((o: { value: string }) => o.value)).toEqual([
+    'postgres',
+  ])
+  expect({ ...fixed, db: agent.db }).toEqual(agent)
   for (const [name, args] of [
     [
       'sessions',

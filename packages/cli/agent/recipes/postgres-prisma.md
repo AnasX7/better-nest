@@ -1,5 +1,7 @@
 ## PostgreSQL with Prisma ORM 7
 
+Add `DATABASE_URL: z.url({ protocol: /^postgres(?:ql)?$/ })` to envSchema. Document local PostgreSQL via Docker and connecting to an existing database in the quickstart.
+
 Use the latest compatible stable **7.x** release of prisma (dev), @prisma/client and @prisma/adapter-pg (runtime), pinned to the same exact version. Verify Node, TypeScript and Better Auth peer ranges before installing. Use the locked Prisma 7 CLI in the API workspace for all commands.
 
 Place prisma7.config.ts at the API workspace root (apps/api/ in a Turborepo). Set schema to "prisma", migrations.path to "prisma/migrations", and datasource.url to readCliEnv().DATABASE_URL. Keep the PostgreSQL datasource and prisma-client generator in prisma/schema.prisma. Group domain model files under prisma/models/. The generator output is "../src/database/generated", relative to schema.prisma. Use moduleFormat "esm" and importFileExtension "js" for compiled Node ESM. Exclude the generated client from Git, formatting and linting. Provide db:generate (prisma generate), db:migrate (prisma migrate deploy) and a build step that generates the client on a clean checkout after env:init. Ensure start:dev also works on first run.

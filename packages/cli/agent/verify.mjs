@@ -145,8 +145,12 @@ async function checkClient(config, handoff) {
       )
   }
   if (config.recipeVersion >= 16) {
-    const unselected = config.orm === 'prisma' ? 'drizzle_kit' : 'prisma'
-    assert.ok(!servers?.[unselected], 'Unselected ORM MCP server in ' + file)
+    for (const [orm, id] of [
+      ['prisma', 'prisma'],
+      ['drizzle', 'drizzle_kit'],
+    ])
+      if (config.orm !== orm)
+        assert.ok(!servers?.[id], 'Unselected ORM MCP server in ' + file)
   }
   for (const id of ['better_auth_docs', 'next_devtools'])
     if (!Object.hasOwn(config.mcpServers, id))
@@ -212,11 +216,17 @@ async function verify() {
   }
   if (
     ![
-      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
     ].includes(config.recipeVersion) ||
     (config.recipeVersion >= 19 && typeof config.fullVerify !== 'boolean') ||
     (config.recipeVersion < 14 && config.pm !== 'npm') ||
-    config.db !== 'postgres' ||
+    (config.db !== 'postgres' &&
+      !(
+        config.recipeVersion >= 21 &&
+        config.db === 'none' &&
+        config.auth === 'none' &&
+        config.orm === 'none'
+      )) ||
     !['better-auth', 'none'].includes(config.auth)
   )
     throw new Error('Unsupported Better Nest preview configuration.')
@@ -225,9 +235,10 @@ async function verify() {
     const stack = JSON.parse(
       await readFile(new URL('./standalone.json', import.meta.url), 'utf8'),
     )
+    if (config.recipeVersion >= 21) delete stack.db
     if (config.recipeVersion >= 16) {
       assert.ok(
-        ['prisma', 'drizzle'].includes(config.orm),
+        config.db === 'none' || ['prisma', 'drizzle'].includes(config.orm),
         'Unsupported PostgreSQL ORM',
       )
       delete stack.orm
@@ -283,6 +294,57 @@ async function verify() {
     await rm(local, { recursive: true })
     console.log('Setup complete. Removed the temporary .better-nest folder.')
   }
+  if (config.recipeVersion >= 6) {
+    const scopes =
+      config.arch === 'monorepo'
+        ? [
+            ['root', '.'],
+            ['api', 'apps/api'],
+            ['web', 'apps/web'],
+          ]
+        : [['api', '.']]
+    for (const [scope, directory] of scopes) {
+      const files = await readdir(directory)
+      if (config.recipeVersion >= 14)
+        checkToolingFiles(files, directory, config.formatter)
+      if (config.db === 'none') {
+        const manifest = path.join(directory, 'package.json')
+        checkPackage(
+          JSON.parse(await readFile(manifest, 'utf8')),
+          config,
+          scope,
+          manifest,
+        )
+        for (const entry of files)
+          assert.ok(
+            !/^(?:migrations$|drizzle$|prisma$|(?:drizzle|prisma7?)\.config\.)/.test(
+              entry,
+            ),
+            'Unselected database files in ' + directory + '/' + entry,
+          )
+        const src = await readdir(path.join(directory, 'src')).catch(
+          (error) => {
+            if (error.code === 'ENOENT') return []
+            throw error
+          },
+        )
+        assert.ok(
+          !src.includes('database'),
+          'Unexpected src/database in ' + directory,
+        )
+      }
+      for (const name of files) {
+        if (
+          !/^\.env(?:\.[\w-]+)*\.(?:example|sample)$/.test(name) &&
+          !(config.db === 'none' && /^\.env(?:\.[\w-]+)*$/.test(name))
+        )
+          continue
+        const file = path.posix.join(directory, name)
+        const settings = parseEnv(await readFile(file, 'utf8'))
+        checkEnvironmentExample(config, scope, file, settings)
+      }
+    }
+  }
   if (
     localConfig &&
     process.argv.includes('--finish') &&
@@ -311,27 +373,6 @@ async function verify() {
   const scratch = await mkdtemp(path.join(tmpdir(), 'bn-verify-'))
   const checkout = path.join(scratch, 'project')
   try {
-    if (config.recipeVersion >= 6) {
-      const scopes =
-        config.arch === 'monorepo'
-          ? [
-              ['root', '.'],
-              ['api', 'apps/api'],
-              ['web', 'apps/web'],
-            ]
-          : [['api', '.']]
-      for (const [scope, directory] of scopes) {
-        const files = await readdir(directory)
-        if (config.recipeVersion >= 14)
-          checkToolingFiles(files, directory, config.formatter)
-        for (const name of files) {
-          if (!/^\.env(?:\.[\w-]+)*\.(?:example|sample)$/.test(name)) continue
-          const file = path.posix.join(directory, name)
-          const settings = parseEnv(await readFile(file, 'utf8'))
-          checkEnvironmentExample(config, scope, file, settings)
-        }
-      }
-    }
     await cp(source, checkout, {
       recursive: true,
       filter(file) {
@@ -401,6 +442,7 @@ async function migrationFiles(dir) {
 async function exercise(config, manifest, focused = false) {
   const root = process.cwd()
   const pm = config.pm
+  const postgres = config.db !== 'none'
   // pnpm 11 may implicitly reinstall before 'run' when its workspace has moved.
   // The focused checkout shares the original project's installed packages.
   if (focused && pm === 'pnpm')
@@ -412,10 +454,10 @@ async function exercise(config, manifest, focused = false) {
     const doc = await readFile('README.md', 'utf8')
     for (const item of [
       frozenInstall(pm),
-      'DATABASE_URL',
-      'PostgreSQL',
+      ...(postgres
+        ? ['DATABASE_URL', 'PostgreSQL', apiScript(pm, fullstack, 'db:migrate')]
+        : []),
       apiScript(pm, fullstack, 'env:init'),
-      apiScript(pm, fullstack, 'db:migrate'),
       pm + (fullstack ? ' run dev' : ' run start:dev'),
       fullstack ? 'apps/api/.env' : '.env',
       ...(config.auth === 'better-auth'
@@ -426,6 +468,8 @@ async function exercise(config, manifest, focused = false) {
         doc.includes(item),
         'Missing from root README.md quickstart: ' + item,
       )
+    if (!postgres)
+      assert.doesNotMatch(doc, /DATABASE_URL|db:migrate|POSTGRES_PASSWORD/)
     if (config.auth === 'none')
       assert.doesNotMatch(
         doc,
@@ -541,8 +585,7 @@ async function exercise(config, manifest, focused = false) {
       'start:dev',
       'start:prod',
       'env:init',
-      'db:generate',
-      'db:migrate',
+      ...(postgres ? ['db:generate', 'db:migrate'] : []),
     ]
     if (prisma) required.push('db:check')
     if (config.auth === 'better-auth') required.push('auth:generate')
@@ -601,9 +644,11 @@ async function exercise(config, manifest, focused = false) {
     const selected = [
       '@nestjs/platform-' +
         (config.recipeVersion >= 4 ? config.http : 'fastify'),
-      ...(prisma
-        ? ['prisma', '@prisma/client', '@prisma/adapter-pg']
-        : ['drizzle-orm', 'drizzle-kit']),
+      ...(!postgres
+        ? []
+        : prisma
+          ? ['prisma', '@prisma/client', '@prisma/adapter-pg']
+          : ['drizzle-orm', 'drizzle-kit']),
       'zod',
     ]
     if (prisma) {
@@ -624,7 +669,7 @@ async function exercise(config, manifest, focused = false) {
       checkEnvironmentExample(config, 'api', '.env.example', sample)
     for (const key of [
       'PORT',
-      'DATABASE_URL',
+      ...(postgres ? ['DATABASE_URL'] : []),
       ...(config.auth === 'better-auth'
         ? ['BETTER_AUTH_URL', 'BETTER_AUTH_SECRET']
         : []),
@@ -690,11 +735,13 @@ async function exercise(config, manifest, focused = false) {
     run(['run', 'env:init'])
     const initial = await readFile('.env', 'utf8')
     const settings = parseEnv(initial)
-    assert.match(
-      settings.DATABASE_URL ?? '',
-      /^postgres(ql)?:\/\//,
-      'env:init must configure PostgreSQL',
-    )
+    if (!postgres) checkEnvironmentExample(config, 'api', '.env', settings)
+    if (postgres)
+      assert.match(
+        settings.DATABASE_URL ?? '',
+        /^postgres(ql)?:\/\//,
+        'env:init must configure PostgreSQL',
+      )
     if (config.auth === 'better-auth') {
       const example = parseEnv(await readFile('.env.example', 'utf8'))
       assert.ok(
@@ -741,15 +788,17 @@ async function exercise(config, manifest, focused = false) {
       env: pgEnv,
       ...opts,
     }).trim()
-  const container = docker([
-    'run',
-    '--detach',
-    '--env',
-    'POSTGRES_PASSWORD',
-    '--publish',
-    '127.0.0.1::5432',
-    'postgres:17-alpine',
-  ])
+  const container = postgres
+    ? docker([
+        'run',
+        '--detach',
+        '--env',
+        'POSTGRES_PASSWORD',
+        '--publish',
+        '127.0.0.1::5432',
+        'postgres:17-alpine',
+      ])
+    : undefined
   const apps = []
   const stopApp = (app) => {
     if (app?.pid && app.exitCode === null && !app.signalCode) {
@@ -767,7 +816,7 @@ async function exercise(config, manifest, focused = false) {
   }
   const cleanup = () => {
     apps.forEach(stopApp)
-    docker(['rm', '--force', '--volumes', container])
+    if (container) docker(['rm', '--force', '--volumes', container])
   }
   const interrupt = () => {
     try {
@@ -779,27 +828,31 @@ async function exercise(config, manifest, focused = false) {
   process.once('SIGINT', interrupt)
   process.once('SIGTERM', interrupt)
   try {
-    await waitUntil('PostgreSQL', () => {
-      try {
-        docker(
-          [
-            'exec',
-            container,
-            'pg_isready',
-            '-h',
-            '127.0.0.1',
-            '-U',
-            'postgres',
-          ],
-          { stdio: ['ignore', 'pipe', 'ignore'] },
-        )
-        return true
-      } catch {
-        return false
-      }
-    })
-    const address = docker(['port', container, '5432/tcp'])
-    assert.match(address, /^127\.0\.0\.1:\d+$/)
+    let databaseUrl
+    if (container) {
+      await waitUntil('PostgreSQL', () => {
+        try {
+          docker(
+            [
+              'exec',
+              container,
+              'pg_isready',
+              '-h',
+              '127.0.0.1',
+              '-U',
+              'postgres',
+            ],
+            { stdio: ['ignore', 'pipe', 'ignore'] },
+          )
+          return true
+        } catch {
+          return false
+        }
+      })
+      const address = docker(['port', container, '5432/tcp'])
+      assert.match(address, /^127\.0\.0\.1:\d+$/)
+      databaseUrl = `postgres://postgres:${password}@${address}/postgres`
+    }
     const port = await availablePort()
     const origin = `http://127.0.0.1:${port}`
     const webPort = fullstack ? await availablePort() : port
@@ -807,13 +860,13 @@ async function exercise(config, manifest, focused = false) {
     const env = {
       ...process.env,
       PORT: String(port),
-      DATABASE_URL: `postgres://postgres:${password}@${address}/postgres`,
+      DATABASE_URL: databaseUrl,
       BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
       BETTER_AUTH_URL: webOrigin,
     }
     let runtime = env
     if (upstream) {
-      const keys = ['DATABASE_URL', 'PORT']
+      const keys = postgres ? ['DATABASE_URL', 'PORT'] : ['PORT']
       if (config.auth === 'better-auth')
         keys.push('BETTER_AUTH_SECRET', 'BETTER_AUTH_URL')
       await appendFile(
@@ -821,28 +874,36 @@ async function exercise(config, manifest, focused = false) {
         '\n' + keys.map((key) => key + '=' + env[key]).join('\n') + '\n',
       )
       runtime = { ...process.env, CI: 'true' }
-      for (const key of keys) delete runtime[key]
+      for (const key of [
+        'PORT',
+        'DATABASE_URL',
+        'BETTER_AUTH_SECRET',
+        'BETTER_AUTH_URL',
+      ])
+        delete runtime[key]
       if (config.recipeVersion === 2 && config.auth === 'better-auth') {
         await regenerateAuthSchema('src/database/auth.schema.ts', runtime)
       }
-      const migrations = rootPrisma
-        ? 'prisma/migrations'
-        : prisma
-          ? 'src/database/migrations'
-          : 'drizzle'
-      const before = await migrationFiles(migrations)
-      if (prisma)
-        assert.ok(
-          before.some((file) => file.includes(path.sep + 'migration.sql:')),
-          'Missing committed Prisma SQL migration',
-        )
-      if (!focused) {
-        run(['run', 'db:generate'], runtime)
-        assert.deepEqual(
-          await migrationFiles(migrations),
-          before,
-          'Database generation modified committed migrations',
-        )
+      if (postgres) {
+        const migrations = rootPrisma
+          ? 'prisma/migrations'
+          : prisma
+            ? 'src/database/migrations'
+            : 'drizzle'
+        const before = await migrationFiles(migrations)
+        if (prisma)
+          assert.ok(
+            before.some((file) => file.includes(path.sep + 'migration.sql:')),
+            'Missing committed Prisma SQL migration',
+          )
+        if (!focused) {
+          run(['run', 'db:generate'], runtime)
+          assert.deepEqual(
+            await migrationFiles(migrations),
+            before,
+            'Database generation modified committed migrations',
+          )
+        }
       }
       if (config.recipeVersion >= 14) run(['run', 'format:check'], runtime)
       run(['run', 'lint'], runtime)
@@ -869,32 +930,34 @@ async function exercise(config, manifest, focused = false) {
           { env: runtime, stdio: 'inherit' },
         )
     }
-    run(['run', 'db:migrate'], runtime)
+    if (postgres) run(['run', 'db:migrate'], runtime)
     if (prisma) run(['run', 'db:check'], runtime)
     if (upstream && !focused) {
       run(['run', 'test'], runtime)
       run(['run', 'test:e2e'], runtime)
     }
-    const tableCount = docker([
-      'exec',
-      container,
-      'psql',
-      '-U',
-      'postgres',
-      '-Atc',
-      "SELECT count(*) FROM pg_tables WHERE schemaname !~ '^pg_' AND schemaname <> 'information_schema'",
-    ])
-    assert.ok(
-      Number(tableCount) > 0,
-      'Migration did not create any application or migration tables',
-    )
+    if (container) {
+      const tableCount = docker([
+        'exec',
+        container,
+        'psql',
+        '-U',
+        'postgres',
+        '-Atc',
+        "SELECT count(*) FROM pg_tables WHERE schemaname !~ '^pg_' AND schemaname <> 'information_schema'",
+      ])
+      assert.ok(
+        Number(tableCount) > 0,
+        'Migration did not create any application or migration tables',
+      )
+    }
     let startEnv = fullstack ? { ...runtime, PORT: String(webPort) } : runtime
     if (fullstack && config.recipeVersion >= 6) {
       // The developer workflow above used the file. Exercise deployment with injected settings alone.
       await rm('.env')
       startEnv = {
         ...startEnv,
-        DATABASE_URL: env.DATABASE_URL,
+        ...(postgres ? { DATABASE_URL: databaseUrl } : {}),
         API_PORT: String(port),
       }
       if (config.auth === 'better-auth') {
@@ -1070,7 +1133,7 @@ async function exercise(config, manifest, focused = false) {
     }
     if (focused) {
       console.log(
-        'Verified installed API: production build, migrations, readiness, validation and selected auth and documentation routes.',
+        'Verified installed API: production build, readiness, validation and selected integrations.',
       )
       return
     }
@@ -1081,6 +1144,12 @@ async function exercise(config, manifest, focused = false) {
         PORT: String(devPort),
       })
       await waitForDev('http://127.0.0.1:' + devPort + '/health')
+    }
+    if (!container) {
+      console.log(
+        'Verified clean install, tests, production build and HTTP health without a database.',
+      )
+      return
     }
     docker(['stop', '--time', '1', container])
     const offline = await fetch(origin + '/health', {
