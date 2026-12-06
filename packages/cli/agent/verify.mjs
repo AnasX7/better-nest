@@ -19,6 +19,8 @@ import {
   readFile,
   readdir,
   rm,
+  symlink,
+  stat,
   writeFile,
 } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -209,9 +211,10 @@ async function verify() {
         )
   }
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].includes(
-      config.recipeVersion,
-    ) ||
+    ![
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+    ].includes(config.recipeVersion) ||
+    (config.recipeVersion >= 19 && typeof config.fullVerify !== 'boolean') ||
     (config.recipeVersion < 14 && config.pm !== 'npm') ||
     config.db !== 'postgres' ||
     !['better-auth', 'none'].includes(config.auth)
@@ -294,6 +297,12 @@ async function verify() {
     return
   }
 
+  const focused =
+    config.recipeVersion >= 19 &&
+    config.arch === 'standalone' &&
+    config.install &&
+    !config.fullVerify &&
+    !process.argv.includes('--full')
   if (config.recipeVersion === 1) return exercise(config, manifest)
 
   // Generator commands may rewrite source and migrations. Exercise a fresh
@@ -354,8 +363,16 @@ async function verify() {
         )
       },
     })
+    if (focused) {
+      // Only standalone APIs share installed packages: workspace links can point back into the original source.
+      await symlink(
+        path.join(source, 'node_modules'),
+        path.join(checkout, 'node_modules'),
+        'junction',
+      )
+    }
     process.chdir(checkout)
-    await exercise(config, manifest)
+    await exercise(config, manifest, focused)
   } finally {
     process.chdir(source)
     await rm(scratch, { recursive: true, force: true })
@@ -381,9 +398,13 @@ async function migrationFiles(dir) {
   return files.sort()
 }
 
-async function exercise(config, manifest) {
+async function exercise(config, manifest, focused = false) {
   const root = process.cwd()
   const pm = config.pm
+  // pnpm 11 may implicitly reinstall before 'run' when its workspace has moved.
+  // The focused checkout shares the original project's installed packages.
+  if (focused && pm === 'pnpm')
+    process.env.pnpm_config_verify_deps_before_run = 'false'
   const run = runManager.bind(null, pm)
   const lockfile = lockfileFor(pm)
   const fullstack = config.arch === 'monorepo' && config.recipeVersion >= 5
@@ -624,35 +645,45 @@ async function exercise(config, manifest) {
     )
   }
 
-  run(
-    pm === 'npm'
-      ? ['ci', '--prefer-offline', '--strict-peer-deps', '--engine-strict']
-      : [
-          'install',
-          '--frozen-lockfile',
-          ...(pm === 'pnpm'
-            ? ['--prefer-offline', '--strict-peer-dependencies']
-            : []),
-        ],
-    process.env,
-    'inherit',
-    root,
-  )
-  run(
-    pm === 'bun'
-      ? ['pm', 'ls', '--all']
-      : pm === 'pnpm'
-        ? [
-            ...(fullstack ? ['--recursive', '--include-workspace-root'] : []),
-            'list',
-            '--depth',
-            'Infinity',
-          ]
-        : ['ls', '--all'],
-    process.env,
-    ['ignore', 'ignore', 'inherit'],
-    root,
-  )
+  if (focused) {
+    assert.ok(
+      await stat('node_modules').then(
+        (dir) => dir.isDirectory(),
+        () => false,
+      ),
+      'Install the selected dependencies before focused verification, or use --full for a clean install.',
+    )
+  } else {
+    run(
+      pm === 'npm'
+        ? ['ci', '--prefer-offline', '--strict-peer-deps', '--engine-strict']
+        : [
+            'install',
+            '--frozen-lockfile',
+            ...(pm === 'pnpm'
+              ? ['--prefer-offline', '--strict-peer-dependencies']
+              : []),
+          ],
+      process.env,
+      'inherit',
+      root,
+    )
+    run(
+      pm === 'bun'
+        ? ['pm', 'ls', '--all']
+        : pm === 'pnpm'
+          ? [
+              ...(fullstack ? ['--recursive', '--include-workspace-root'] : []),
+              'list',
+              '--depth',
+              'Infinity',
+            ]
+          : ['ls', '--all'],
+      process.env,
+      ['ignore', 'ignore', 'inherit'],
+      root,
+    )
+  }
   if (fullstack && config.recipeVersion >= 6)
     await checkTaskEnvironment(root, config)
   if (upstream) {
@@ -672,12 +703,18 @@ async function exercise(config, manifest) {
         'env:init must generate a local auth secret',
       )
     }
-    run(['run', 'env:init'])
-    assert.ok(
-      (await readFile('.env', 'utf8')) === initial,
-      'env:init overwrote an existing .env',
-    )
-    if (config.recipeVersion >= 3 && config.auth === 'better-auth') {
+    if (!focused) {
+      run(['run', 'env:init'])
+      assert.ok(
+        (await readFile('.env', 'utf8')) === initial,
+        'env:init overwrote an existing .env',
+      )
+    }
+    if (
+      !focused &&
+      config.recipeVersion >= 3 &&
+      config.auth === 'better-auth'
+    ) {
       const offline = 'postgresql://unused:unused@127.0.0.1:1/offline'
       await appendFile('.env', '\nDATABASE_URL=' + offline + '\n')
       if (prisma) run(['run', 'db:generate'])
@@ -713,8 +750,8 @@ async function exercise(config, manifest) {
     '127.0.0.1::5432',
     'postgres:17-alpine',
   ])
-  let app
-  const cleanup = () => {
+  const apps = []
+  const stopApp = (app) => {
     if (app?.pid && app.exitCode === null && !app.signalCode) {
       if (!upstream) app.kill()
       else if (process.platform === 'win32')
@@ -727,6 +764,9 @@ async function exercise(config, manifest) {
         }
       }
     }
+  }
+  const cleanup = () => {
+    apps.forEach(stopApp)
     docker(['rm', '--force', '--volumes', container])
   }
   const interrupt = () => {
@@ -796,12 +836,14 @@ async function exercise(config, manifest) {
           before.some((file) => file.includes(path.sep + 'migration.sql:')),
           'Missing committed Prisma SQL migration',
         )
-      run(['run', 'db:generate'], runtime)
-      assert.deepEqual(
-        await migrationFiles(migrations),
-        before,
-        'Database generation modified committed migrations',
-      )
+      if (!focused) {
+        run(['run', 'db:generate'], runtime)
+        assert.deepEqual(
+          await migrationFiles(migrations),
+          before,
+          'Database generation modified committed migrations',
+        )
+      }
       if (config.recipeVersion >= 14) run(['run', 'format:check'], runtime)
       run(['run', 'lint'], runtime)
       if (fullstack) {
@@ -829,7 +871,7 @@ async function exercise(config, manifest) {
     }
     run(['run', 'db:migrate'], runtime)
     if (prisma) run(['run', 'db:check'], runtime)
-    if (upstream) {
+    if (upstream && !focused) {
       run(['run', 'test'], runtime)
       run(['run', 'test:e2e'], runtime)
     }
@@ -860,38 +902,38 @@ async function exercise(config, manifest) {
         startEnv.BETTER_AUTH_URL = webOrigin
       }
     }
-    const startScript = fullstack ? 'start' : 'start:prod'
     const windows = process.platform === 'win32'
-    app = upstream
-      ? spawn(
-          windows ? 'cmd.exe' : pm,
-          windows ? ['/d', '/c', pm, 'run', startScript] : ['run', startScript],
-          {
-            cwd: root,
-            env: startEnv,
-            detached: !windows,
-            stdio: 'inherit',
-          },
-        )
-      : spawn('node', ['dist/main.js'], { env, stdio: 'inherit' })
-    let startError
-    app.on('error', (error) => {
-      startError = error
-    })
-    async function waitForRoute(url) {
-      await waitUntil(url, async () => {
-        if (startError) throw startError
-        if (app.exitCode !== null || app.signalCode)
-          throw new Error('Application exited before becoming healthy')
-        return fetch(url, {
-          redirect: 'error',
-          signal: AbortSignal.timeout(1000),
-        }).then(
-          (response) => response.status === 200,
-          () => false,
-        )
+    function startScript(script, variables) {
+      let startError
+      const app = upstream
+        ? spawn(
+            windows ? 'cmd.exe' : pm,
+            windows ? ['/d', '/c', pm, 'run', script] : ['run', script],
+            { cwd: root, env: variables, detached: !windows, stdio: 'inherit' },
+          )
+        : spawn('node', ['dist/main.js'], { env, stdio: 'inherit' })
+      apps.push(app)
+      app.once('error', (error) => {
+        startError = error
       })
+      return (url) =>
+        waitUntil(url, async () => {
+          if (startError) throw startError
+          if (app.exitCode !== null || app.signalCode)
+            throw new Error('Application exited before becoming healthy')
+          return fetch(url, {
+            redirect: 'error',
+            signal: AbortSignal.timeout(1000),
+          }).then(
+            (response) => response.status === 200,
+            () => false,
+          )
+        })
     }
+    const waitForRoute = startScript(
+      fullstack ? 'start' : 'start:prod',
+      startEnv,
+    )
     await waitForRoute(origin + '/health')
     if (config.recipeVersion >= 3) {
       const getStatus = async (route) =>
@@ -1025,6 +1067,20 @@ async function exercise(config, manifest) {
         rows.includes(email),
         'The signed-up account was not persisted in the test database',
       )
+    }
+    if (focused) {
+      console.log(
+        'Verified installed API: production build, migrations, readiness, validation and selected auth and documentation routes.',
+      )
+      return
+    }
+    if (config.recipeVersion >= 19 && !fullstack) {
+      const devPort = await availablePort()
+      const waitForDev = startScript('start:dev', {
+        ...startEnv,
+        PORT: String(devPort),
+      })
+      await waitForDev('http://127.0.0.1:' + devPort + '/health')
     }
     docker(['stop', '--time', '1', container])
     const offline = await fetch(origin + '/health', {

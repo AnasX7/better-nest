@@ -84,7 +84,8 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 18,
+    recipeVersion: 19,
+    fullVerify: false,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -94,6 +95,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     auth: 'better-auth',
   })
   const plan = await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
+  expect(plan).toContain('Focused verification reuses installed dependencies')
   expect(plan).not.toMatch(/prisma/i)
   expect(plan).toContain('GET /me on AppController')
   expect(plan).toContain('src/auth/auth.service.ts')
@@ -113,6 +115,27 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
   )
   expect(await readdir(handoff)).toContain('check-layout.mjs')
   expect(result.stdout).toContain('BUILD.md')
+})
+
+it('saves full verification when requested for a standalone API', async () => {
+  const root = await workspace()
+  const result = run(
+    root,
+    'demo',
+    '--yes',
+    '--agent',
+    'manual',
+    '--full-verify',
+  )
+  expect(result.status, result.stderr).toBe(0)
+  const handoff = path.join(root, 'demo/.better-nest')
+  expect(
+    JSON.parse(await readFile(path.join(handoff, 'better-nest.json'), 'utf8'))
+      .fullVerify,
+  ).toBe(true)
+  expect(await readFile(path.join(handoff, 'BUILD.md'), 'utf8')).toContain(
+    'Full verification uses a clean install',
+  )
 })
 
 it.each([
@@ -575,6 +598,7 @@ it('keeps layout-specific workspaces, guidance and MCPs isolated across setups',
     )
     const fullstack = setup === 'fullstack'
     expect(config.arch).toBe(fullstack ? 'monorepo' : 'standalone')
+    expect(config.fullVerify).toBe(fullstack)
     expect(config.frontend).toBe(fullstack ? 'next' : 'none')
     expect((await readdir(project)).includes('apps')).toBe(fullstack)
     expect((await readdir(project)).includes('turbo.json')).toBe(fullstack)

@@ -45,9 +45,7 @@ await app.listen(env.PORT, '0.0.0.0')
 
 In src/config/env.cli.ts export `readCliEnv(): Env` for commands that run outside Nest. Inside this function load the optional .env from the API working directory using Node's loadEnvFile when the file exists, then return `envSchema.parse(process.env)`. Preserve injected variables and surface read or validation errors. Standalone tools import this helper directly.
 
-Resolve the selected runtime and generator versions against the official packages’ engines and peers. Reuse the version-specific guidance below when the locked versions match. Consult the linked upstream sources for changed versions, missing guidance or conflicting evidence. Record the resolved versions and sources once. Ask before changing a confirmed stack choice.
-
-Group dependency edits across the selected workspaces before installing. For an installed project, perform the development install at the root, initialize the local environment, and generate the selected schemas and migration files. Use the final verifier for the clean install, dependency tree, regeneration checks, lint, format check, build, tests, migration application and HTTP smoke tests. Run individual checks during implementation when needed to diagnose a specific failure.
+Record resolved versions and upstream sources once. Ask before changing a confirmed stack choice. Use targeted checks to diagnose failures during implementation.
 
 Provide .env.example with every required setting. Add and run an idempotent env:init command that creates a gitignored .env and generates a fresh dev-only secret when auth is selected. Preserve existing local settings when rerun. Make local startup, CLI generation and migrations all load that file and respect explicit environment overrides. Keep the generated root README.md quickstart in sync with the implementation and document how to provision local PostgreSQL using Docker or connect to an existing database. For standalone setups default to port 3000. Keep the secret stable across restarts.
 

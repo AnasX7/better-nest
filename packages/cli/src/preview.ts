@@ -224,6 +224,10 @@ export async function preview(args: string[]) {
       new Option('--auth <auth>').choices(authOptions.map((o) => o.value)),
     )
     .addOption(new Option('--agent <agent>').choices(agentValues))
+    .option(
+      '--full-verify',
+      'Run the clean-install and full test suite during setup',
+    )
     .option('--handoff', 'Prepare the selected client without launching it')
     .option('--no-git', 'Skip Git initialization')
     .option(
@@ -427,7 +431,8 @@ export async function preview(args: string[]) {
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 18,
+    recipeVersion: 19,
+    fullVerify: Boolean(options.fullVerify || fullstack),
     setupId: randomUUID(),
     projectName,
     ...stack,
@@ -474,6 +479,15 @@ export async function preview(args: string[]) {
           'Use these connection details with your client. Keep client configuration manual.',
         ]
       : []),
+    '## Build order',
+    '1. Resolve the latest compatible stable releases for the selected stack. Check their engines and peers. Reuse matching release-specific guidance below. For an unfamiliar integration, an agent with delegation support may ask one read-only subagent to check the maintainer docs while the primary agent implements independent files.',
+    '2. The primary agent owns all edits. Group dependency changes into one development install at the root (lockfile only for --no-install), initialize the local environment and implement the selected recipes.',
+    '3. Generate the selected schemas and migrations. Keep the unit and e2e tests in the project. Run the final verifier once and fix any failures it reports.',
+    !options.install
+      ? 'Runtime checks are deferred by --no-install.'
+      : config.fullVerify
+        ? 'Full verification uses a clean install and exercises the generated tests, production HTTP behavior and database outages.'
+        : 'Focused verification reuses installed dependencies, builds the API, applies migrations and exercises the selected HTTP behavior. Finish after that smoke test passes.',
     ...instructions,
     '## Confirmed tooling and add-ons',
     'Run package scripts and installs with the confirmed package manager. Make lint run Oxlint and use the selected formatter in each app. Remove previous linter packages, scripts and configs. Exclude generated schemas, routes, migrations and build outputs from formatting so regeneration stays reproducible. The final verifier runs format:check and lint before the production build.',
@@ -603,10 +617,11 @@ export async function resume(args: string[]) {
         ))) ||
     (saved.recipeVersion >= 16 &&
       !ormOptions.some((o) => o.value === saved.orm)) ||
+    (saved.recipeVersion >= 19 && typeof saved.fullVerify !== 'boolean') ||
     saved.projectName !== projectName ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18].includes(
-      saved.recipeVersion,
-    ) ||
+    ![
+      1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19,
+    ].includes(saved.recipeVersion) ||
     (saved.recipeVersion >= 10 &&
       (saved.arch === 'monorepo'
         ? !frontendOptions.some((option) => option.value === saved.frontend)
@@ -700,18 +715,23 @@ async function continueBuild(
 }
 
 export function verify(args: string[]) {
-  new Command('bn verify')
+  const cli = new Command('bn verify')
     .description(
       'Build and smoke-test the current preview project using disposable PostgreSQL',
     )
+    .option('--full', 'Run the clean-install, quickstart and full test checks')
     .parse(args, { from: 'user' })
-  runVerifier(process.cwd())
+  runVerifier(process.cwd(), false, cli.opts().full)
 }
 
-function runVerifier(cwd: string, finish = false) {
+function runVerifier(cwd: string, finish = false, full = false) {
   const result = spawnSync(
     process.execPath,
-    [path.join(assets, 'verify.mjs'), ...(finish ? ['--finish'] : [])],
+    [
+      path.join(assets, 'verify.mjs'),
+      ...(finish ? ['--finish'] : []),
+      ...(full ? ['--full'] : []),
+    ],
     { cwd, stdio: 'inherit' },
   )
   if (result.error) throw result.error

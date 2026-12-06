@@ -42,7 +42,7 @@ The client choice determines the MCP file: Codex uses `.codex/config.toml`, Clau
 
 After deleting a test app, run `bn preview <name>` to use the same name again. A completed handoff from an older release can stay in the parent folder. To continue an interrupted build with its saved choices, use `bn resume <name>` from the app’s parent directory.
 
-The agent runs setup verification once. Installed builds exercise a clean install, database migrations, lint, tests, production startup and the selected routes with disposable PostgreSQL. Full-stack builds also exercise both apps in Chromium. This requires the selected package manager, a compatible Node.js release and local Docker. Full-stack browser tooling uses npm. With `--no-install`, setup checks the selected lockfile and reports that runtime checks were skipped. Failed checks retain the temporary files for retry. After setup, use the scripts in the app’s README.
+The agent runs setup verification once. Standalone API setups reuse the installed dependencies in a scratch checkout and check formatting, lint, the production build, migrations and selected HTTP routes with disposable PostgreSQL. Use `bn preview my-api --full-verify` to also check a clean install, regeneration, unit and end-to-end tests, the dev quickstart and database outages. Full-stack setups run full verification by default. Full-stack builds also exercise both apps in Chromium. This requires the selected package manager, a compatible Node.js release and local Docker. Full-stack browser tooling uses npm. With `--no-install`, setup checks the selected lockfile and reports that runtime checks were skipped. Failed checks retain the temporary files for retry. After setup, use the scripts in the app’s README.
 
 ### Setup coverage
 
