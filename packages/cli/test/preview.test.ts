@@ -33,6 +33,7 @@ else if (args.includes('tanstack')) {
 else if (args.includes('create-next-app')) {
   if (!args.includes('--disable-git') || !args.includes('--skip-install') || !args.includes('--app')) process.exit(2)
   fs.mkdirSync('apps/web',{recursive:true})
+  if (args.includes('--use-pnpm')) fs.writeFileSync('apps/web/pnpm-workspace.yaml','allowBuilds: { sharp: false }')
   fs.writeFileSync('apps/web/package.json',JSON.stringify({name:'web',scripts:{dev:'next dev'},dependencies:{next:'16.4.6'}}))
 }
 else if (args.includes('@nestjs/skills@latest') || args.includes('skills@latest')) process.exit(0)
@@ -41,6 +42,11 @@ else {
   fs.writeFileSync('package.json', JSON.stringify({ name: args[args.indexOf('new') + 1], scripts: { test: 'vitest run', 'test:e2e': 'vitest run' } }))
 }
 `,
+    { mode: 0o755 },
+  )
+  await writeFile(
+    path.join(tools, 'pnpm'),
+    '#!/usr/bin/env node\nif(process.argv[2] !== "--version") process.exit(2);console.log("11.25.0")\n',
     { mode: 0o755 },
   )
   roots.push(root)
@@ -77,7 +83,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 13,
+    recipeVersion: 14,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -962,4 +968,46 @@ it('keeps consecutive Start and Next projects isolated and rejects a standalone 
       frontend === 'tanstack-start',
     )
   }
+})
+
+it('carries full-stack tooling and API add-ons into the handoff and quickstart', async () => {
+  const root = await workspace()
+  const result = run(
+    root,
+    'custom',
+    '--frontend',
+    'next',
+    '--pm',
+    'pnpm',
+    '--formatter',
+    'prettier',
+    '--validation',
+    'class-validator',
+    '--docs',
+    'scalar',
+    '--yes',
+  )
+  expect(result.status, result.stderr).toBe(0)
+  const read = (file: string) => readFile(path.join(root, file), 'utf8')
+  expect(
+    JSON.parse(await read('.better-nest-custom/better-nest.json')),
+  ).toMatchObject({
+    pm: 'pnpm',
+    formatter: 'prettier',
+    validation: 'class-validator',
+    docs: 'scalar',
+    lint: 'oxlint',
+  })
+  expect(await read('custom/README.md')).toContain(
+    'pnpm install --frozen-lockfile',
+  )
+  expect(await read('custom/pnpm-workspace.yaml')).toContain('apps/')
+  expect(await read('custom/pnpm-workspace.yaml')).toContain('sharp: false')
+  expect(await readdir(path.join(root, 'custom/apps/web'))).not.toContain(
+    'pnpm-workspace.yaml',
+  )
+  const plan = await read('.better-nest-custom/BUILD.md')
+  expect(plan).toContain('src/common/openapi/')
+  expect(plan).toContain('ValidationPipe')
+  expect(plan).not.toContain('StandardSchemaValidationPipe')
 })

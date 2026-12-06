@@ -100,6 +100,24 @@ if (nestConfig) {
     imports: [AppModule],
   }).compile()
   try {
+    if (config.recipeVersion >= 14) {
+      const { ApplicationConfig } = projectRequire('@nestjs/core')
+      const { ValidationPipe, StandardSchemaValidationPipe } =
+        projectRequire('@nestjs/common')
+      const [selected, other] =
+        config.validation === 'zod'
+          ? [StandardSchemaValidationPipe, ValidationPipe]
+          : [ValidationPipe, StandardSchemaValidationPipe]
+      const pipes = fixture.get(ApplicationConfig).getGlobalPipes()
+      assert.ok(
+        pipes.some((pipe) => pipe instanceof selected),
+        'Missing global ' + selected.name,
+      )
+      assert.ok(
+        !pipes.some((pipe) => pipe instanceof other),
+        'Unexpected global ' + other.name,
+      )
+    }
     if (directSchema) {
       const { ConfigService } = projectRequire('@nestjs/config')
       const configService = fixture.get(ConfigService)

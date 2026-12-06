@@ -48,6 +48,16 @@ const agentOptions: { value: Client; label: string }[] = [
 ]
 const agentValues = [...agentOptions.map((option) => option.value), 'manual']
 
+interface ToolChoice {
+  message: string
+  default: string
+  options: Record<string, { label: string; url?: string; instruction: string }>
+}
+
+async function toolingChoices(): Promise<Record<string, ToolChoice>> {
+  return JSON.parse(await readFile(path.join(assets, 'tooling.json'), 'utf8'))
+}
+
 function activeClient(): Client | undefined {
   const clients = [
     process.env.CODEX_THREAD_ID && 'codex',
@@ -152,6 +162,7 @@ async function recoverScaffold(
 }
 
 export async function preview(args: string[]) {
+  const tooling = await toolingChoices()
   const cli = new Command('bn preview')
     .description(
       'Create an agent handoff for a standalone API or full-stack Turborepo',
@@ -182,7 +193,13 @@ export async function preview(args: string[]) {
       '-y, --yes',
       'Accept defaults and skip prompts (manual handoff by default)',
     )
-    .parse(args, { from: 'user' })
+  for (const [key, choice] of Object.entries(tooling))
+    cli.addOption(
+      new Option('--' + key + ' <choice>', choice.message).choices(
+        Object.keys(choice.options),
+      ),
+    )
+  cli.parse(args, { from: 'user' })
   const stack = JSON.parse(
     await readFile(path.join(assets, 'standalone.json'), 'utf8'),
   )
@@ -195,6 +212,9 @@ export async function preview(args: string[]) {
   let frontend: string = options.frontend ?? 'next'
   let http: string = options.http ?? stack.http
   let auth: string = options.auth ?? 'better-auth'
+  const selected: Record<string, string> = {}
+  for (const [key, choice] of Object.entries(tooling))
+    selected[key] = options[key] ?? choice.default
   const detected = activeClient()
   let agent: Client =
     options.agent === 'manual'
@@ -257,6 +277,21 @@ export async function preview(args: string[]) {
           initialValue: auth,
         }),
       )
+    for (const [key, choice] of Object.entries(tooling)) {
+      if (!options.yes && !options[key])
+        selected[key] = answer(
+          await select({
+            message: choice.message,
+            options: Object.entries(choice.options).map(
+              ([value, { label }]) => ({
+                value,
+                label,
+              }),
+            ),
+            initialValue: selected[key],
+          }),
+        )
+    }
     servers = await projectServers(
       auth,
       setup === 'fullstack' && frontend === 'next',
@@ -276,9 +311,11 @@ export async function preview(args: string[]) {
           ...(setup === 'fullstack' ? [frontend] : []),
           http,
           stack.api === 'none' ? 'REST' : stack.api,
-          stack.validation,
+          selected.validation,
           stack.db + ' + ' + stack.orm,
-          stack.pm,
+          selected.pm,
+          'oxlint + ' + selected.formatter,
+          'API docs: ' + selected.docs,
         ].join(' · '),
         `Auth: ${auth} · Agent: ${agent} · Git: ${options.git} · Install: ${options.install}`,
         mcpSummary,
@@ -291,6 +328,7 @@ export async function preview(args: string[]) {
       (!options.setup && !options.frontend) ||
       !options.http ||
       !options.auth ||
+      Object.keys(tooling).some((key) => !options[key]) ||
       (setup === 'fullstack' && !options.frontend)
     )
       actions.push({ value: 'edit', label: 'Edit choices' })
@@ -310,9 +348,12 @@ export async function preview(args: string[]) {
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 13,
+    recipeVersion: 14,
     projectName,
     ...stack,
+    ...selected,
+    lint: 'oxlint',
+    addons: selected.docs === 'none' ? [] : [selected.docs],
     ...(fullstack ? { arch: 'monorepo', frontend } : {}),
     http,
     auth,
@@ -353,6 +394,13 @@ export async function preview(args: string[]) {
         ]
       : []),
     ...instructions,
+    '## Confirmed tooling and add-ons',
+    'Run package scripts and installs with the confirmed package manager. Make lint run Oxlint and use the selected formatter in each app. Remove previous linter packages, scripts and configs. Exclude generated schemas, routes, migrations and build outputs from formatting so regeneration stays reproducible. Run format:check and lint before the production build.',
+    ...Object.entries(tooling).map(([key, choice]) => {
+      const { label, url, instruction } = choice.options[selected[key]]
+      return instruction + (url ? ' [' + label + '](' + url + ')' : '')
+    }),
+    '[Oxlint documentation](https://oxc.rs/docs/guide/usage/linter.html)',
     ...(auth === 'none'
       ? [
           'Authentication is disabled. Omit the auth feature, its packages, schema, exports, environment settings and /me route.',
@@ -398,6 +446,10 @@ export async function preview(args: string[]) {
     await copyFile(
       path.join(assets, 'check-workspace.mjs'),
       path.join(preparing, 'check-workspace.mjs'),
+    )
+    await copyFile(
+      path.join(assets, 'tooling.json'),
+      path.join(preparing, 'tooling.json'),
     )
     if (fullstack)
       await copyFile(
@@ -458,9 +510,19 @@ export async function resume(args: string[]) {
     saved.agent &&
     (await statIfPresent(pkgFile)) &&
     JSON.parse(await readFile(pkgFile, 'utf8'))
+  const tooling = await toolingChoices()
   if (
+    (saved.recipeVersion >= 14 &&
+      (Object.entries(tooling).some(
+        ([key, choice]) => !Object.hasOwn(choice.options, saved[key]),
+      ) ||
+        saved.lint !== 'oxlint' ||
+        !isDeepStrictEqual(
+          saved.addons,
+          saved.docs === 'none' ? [] : [saved.docs],
+        ))) ||
     saved.projectName !== projectName ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(
       saved.recipeVersion,
     ) ||
     (saved.recipeVersion >= 10 &&

@@ -4,10 +4,17 @@ export function quickstart(
   fullstack: boolean,
   sessions: boolean,
   start = false,
+  pm = 'npm',
 ) {
   const env = fullstack ? 'apps/api/.env' : '.env'
-  const workspace = fullstack ? ' --workspace @app/api' : ''
-  const dev = fullstack ? 'npm run dev' : 'npm run start:dev'
+  const apiScript = (script: string) => {
+    if (!fullstack) return pm + ' run ' + script
+    if (pm === 'npm') return 'npm run ' + script + ' --workspace @app/api'
+    if (pm === 'bun') return 'bun run --filter @app/api ' + script
+    return 'pnpm --filter @app/api run ' + script
+  }
+  const install = pm === 'npm' ? 'npm ci' : pm + ' install --frozen-lockfile'
+  const dev = pm + (fullstack ? ' run dev' : ' run start:dev')
 
   return (
     [
@@ -15,11 +22,15 @@ export function quickstart(
       fullstack
         ? 'Nest API and ' +
           (start ? 'TanStack Start' : 'Next.js') +
-          ' web app in an npm workspace.'
+          ' web app in a ' +
+          pm +
+          ' workspace.'
         : 'Standalone Nest API.',
       '## Run locally',
-      'From the repository root, use a Node.js version supported by the installed frameworks and npm. Install the locked dependencies and initialize your local settings.',
-      '```sh\nnpm ci\nnpm run env:init' + workspace + '\n```',
+      'From the repository root, use a Node.js version supported by the installed frameworks and ' +
+        pm +
+        '. Install the locked dependencies and initialize your local settings.',
+      '```sh\n' + install + '\n' + apiScript('env:init') + '\n```',
       'Set DATABASE_URL in `' +
         env +
         '` to your PostgreSQL connection URL. For a local development database, run the command below and use `postgresql://postgres:local_dev@127.0.0.1:5432/app`. Wait for pg_isready to report that PostgreSQL is accepting connections.',
@@ -39,7 +50,7 @@ export function quickstart(
           ]
         : []),
       'Apply the committed migrations and start development mode.',
-      '```sh\nnpm run db:migrate' + workspace + '\n' + dev + '\n```',
+      '```sh\n' + apiScript('db:migrate') + '\n' + dev + '\n```',
       fullstack
         ? 'Open http://localhost:3000 for the web app. Check API readiness at http://localhost:3001/health.'
         : 'Check API readiness at http://localhost:3000/health.',
@@ -58,8 +69,11 @@ export function quickstart(
               ' to the API environment.',
           ]
         : []),
-      '```sh\nnpm run build\n' +
-        (fullstack ? 'npm start' : 'npm run start:prod') +
+      '```sh\n' +
+        pm +
+        ' run build\n' +
+        pm +
+        (fullstack ? ' run start' : ' run start:prod') +
         '\n```',
     ].join('\n\n') + '\n'
   )

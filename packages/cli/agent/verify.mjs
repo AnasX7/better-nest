@@ -1,8 +1,9 @@
 // Run from a generated project. All database writes go to a fresh local test container.
 import assert from 'node:assert/strict'
 import {
-  runNpm,
+  runManager,
   checkPackage,
+  checkTooling,
   checkEnvironmentExample,
   checkTaskEnvironment,
 } from './check-workspace.mjs'
@@ -193,10 +194,10 @@ async function verify() {
         )
   }
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14].includes(
       config.recipeVersion,
     ) ||
-    config.pm !== 'npm' ||
+    (config.recipeVersion < 14 && config.pm !== 'npm') ||
     config.db !== 'postgres' ||
     !['better-auth', 'none'].includes(config.auth)
   )
@@ -206,6 +207,20 @@ async function verify() {
     const stack = JSON.parse(
       await readFile(new URL('./standalone.json', import.meta.url), 'utf8'),
     )
+    if (config.recipeVersion >= 14) {
+      const tooling = JSON.parse(
+        await readFile(new URL('./tooling.json', import.meta.url), 'utf8'),
+      )
+      for (const [key, choice] of Object.entries(tooling)) {
+        assert.ok(
+          Object.hasOwn(choice.options, config[key]),
+          'Unsupported choice: ' + key,
+        )
+        delete stack[key]
+      }
+      assert.equal(config.lint, 'oxlint')
+      stack.addons = config.docs === 'none' ? [] : [config.docs]
+    }
     if (config.recipeVersion >= 4) {
       assert.ok(
         ['express', 'fastify', 'node'].includes(config.http),
@@ -315,17 +330,30 @@ async function migrationFiles(dir) {
 
 async function exercise(config, manifest) {
   const root = process.cwd()
+  const pm = config.pm
+  const run = runManager.bind(null, pm)
+  const lockfile = {
+    npm: 'package-lock.json',
+    pnpm: 'pnpm-lock.yaml',
+    bun: 'bun.lock',
+  }[pm]
   const fullstack = config.arch === 'monorepo' && config.recipeVersion >= 5
   if (config.recipeVersion >= 6) {
     const doc = await readFile('README.md', 'utf8')
-    const workspace = fullstack ? ' --workspace @app/api' : ''
+    const apiScript = (name) => {
+      if (!fullstack) return pm + ' run ' + name
+      if (pm === 'npm') return 'npm run ' + name + ' --workspace @app/api'
+      return pm === 'bun'
+        ? 'bun run --filter @app/api ' + name
+        : 'pnpm --filter @app/api run ' + name
+    }
     for (const item of [
-      'npm ci',
+      pm === 'npm' ? 'npm ci' : pm + ' install --frozen-lockfile',
       'DATABASE_URL',
       'PostgreSQL',
-      'npm run env:init' + workspace,
-      'npm run db:migrate' + workspace,
-      fullstack ? 'npm run dev' : 'npm run start:dev',
+      apiScript('env:init'),
+      apiScript('db:migrate'),
+      pm + (fullstack ? ' run dev' : ' run start:dev'),
       fullstack ? 'apps/api/.env' : '.env',
       ...(config.auth === 'better-auth'
         ? ['BETTER_AUTH_URL', 'BETTER_AUTH_SECRET']
@@ -421,16 +449,20 @@ async function exercise(config, manifest) {
         'yarn.lock',
         'bun.lock',
         'bun.lockb',
-        ...(dir === '.' ? [] : ['package-lock.json', '.git']),
-      ])
+        'package-lock.json',
+        ...(dir === '.' ? [] : ['.git']),
+        ...(dir === '.' && pm === 'pnpm' ? [] : ['pnpm-workspace.yaml']),
+      ].filter((name) => dir !== '.' || name !== lockfile))
         assert.ok(!files.includes(lock), 'Unexpected ' + dir + '/' + lock)
     }
-    const lock = JSON.parse(await readFile('package-lock.json', 'utf8'))
-    for (const dir of ['apps/api', 'apps/web'])
-      assert.ok(
-        lock.packages?.[dir],
-        'Missing npm workspace in the root lockfile: ' + dir,
-      )
+    if (pm === 'npm') {
+      const lock = JSON.parse(await readFile(lockfile, 'utf8'))
+      for (const dir of ['apps/api', 'apps/web'])
+        assert.ok(
+          lock.packages?.[dir],
+          'Missing npm workspace in the root lockfile: ' + dir,
+        )
+    }
     process.chdir('apps/api')
   }
   const upstream = config.recipeVersion >= 2
@@ -467,12 +499,13 @@ async function exercise(config, manifest) {
         'client',
         'apps',
         'turbo.json',
-        'pnpm-workspace.yaml',
+        ...(pm === 'pnpm' && !fullstack ? [] : ['pnpm-workspace.yaml']),
+        'package-lock.json',
         'pnpm-lock.yaml',
         'yarn.lock',
         'bun.lock',
         'bun.lockb',
-      ])
+      ].filter((name) => name !== lockfile))
         assert.ok(
           !files.includes(name),
           'Unselected workspace or package manager file: ' + name,
@@ -513,10 +546,12 @@ async function exercise(config, manifest) {
       assert.ok(Object.hasOwn(sample, key), `Missing ${key} in .env.example`)
   }
 
+  if (config.recipeVersion >= 14) await checkTooling(root, config, lockfile)
+
   async function regenerateAuthSchema(file, env) {
     const schema = await readFile(file, 'utf8')
     await writeFile(file, schema + '\n// Better Nest regeneration probe\n')
-    runNpm(['run', 'auth:generate'], env)
+    run(['run', 'auth:generate'], env)
     assert.equal(
       await readFile(file, 'utf8'),
       schema,
@@ -524,17 +559,32 @@ async function exercise(config, manifest) {
     )
   }
 
-  runNpm(
-    ['ci', '--strict-peer-deps', '--engine-strict'],
+  run(
+    pm === 'npm'
+      ? ['ci', '--strict-peer-deps', '--engine-strict']
+      : [
+          'install',
+          '--frozen-lockfile',
+          ...(pm === 'pnpm' ? ['--strict-peer-dependencies'] : []),
+        ],
     process.env,
     'inherit',
     root,
   )
-  runNpm(['ls', '--all'], process.env, ['ignore', 'ignore', 'inherit'], root)
+  run(
+    pm === 'bun'
+      ? ['pm', 'ls', '--all']
+      : pm === 'pnpm'
+        ? ['list', '--depth', 'Infinity']
+        : ['ls', '--all'],
+    process.env,
+    ['ignore', 'ignore', 'inherit'],
+    root,
+  )
   if (fullstack && config.recipeVersion >= 6)
     await checkTaskEnvironment(root, config)
   if (upstream) {
-    runNpm(['run', 'env:init'])
+    run(['run', 'env:init'])
     const initial = await readFile('.env', 'utf8')
     const settings = parseEnv(initial)
     assert.match(
@@ -550,7 +600,7 @@ async function exercise(config, manifest) {
         'env:init must generate a local auth secret',
       )
     }
-    runNpm(['run', 'env:init'])
+    run(['run', 'env:init'])
     assert.ok(
       (await readFile('.env', 'utf8')) === initial,
       'env:init overwrote an existing .env',
@@ -564,7 +614,7 @@ async function exercise(config, manifest) {
         CI: 'true',
       })
     }
-  } else runNpm(['run', 'build'])
+  } else run(['run', 'build'])
 
   const password = randomBytes(24).toString('hex')
   const pgEnv = { ...process.env, POSTGRES_PASSWORD: password }
@@ -656,23 +706,26 @@ async function exercise(config, manifest) {
         await regenerateAuthSchema('src/database/auth.schema.ts', runtime)
       }
       const before = await migrationFiles('drizzle')
-      runNpm(['run', 'db:generate'], runtime)
+      run(['run', 'db:generate'], runtime)
       assert.deepEqual(
         await migrationFiles('drizzle'),
         before,
         'Drizzle Kit generated migration changes',
       )
-      runNpm(['run', 'lint'], runtime)
+      if (config.recipeVersion >= 14) run(['run', 'format:check'], runtime)
+      run(['run', 'lint'], runtime)
       if (fullstack) {
         runtime.API_ORIGIN = origin
-        runNpm(
-          ['run', 'lint', '--workspace', 'apps/web'],
-          runtime,
-          'inherit',
-          root,
-        )
+        if (config.recipeVersion >= 14)
+          run(
+            ['run', 'format:check'],
+            runtime,
+            'inherit',
+            path.join(root, 'apps/web'),
+          )
+        run(['run', 'lint'], runtime, 'inherit', path.join(root, 'apps/web'))
       }
-      runNpm(['run', 'build'], runtime, 'inherit', root)
+      run(['run', 'build'], runtime, 'inherit', root)
       if (config.recipeVersion >= 3)
         execFileSync(
           'node',
@@ -684,10 +737,10 @@ async function exercise(config, manifest) {
           { env: runtime, stdio: 'inherit' },
         )
     }
-    runNpm(['run', 'db:migrate'], runtime)
+    run(['run', 'db:migrate'], runtime)
     if (upstream) {
-      runNpm(['test'], runtime)
-      runNpm(['run', 'test:e2e'], runtime)
+      run(['run', 'test'], runtime)
+      run(['run', 'test:e2e'], runtime)
     }
     const tableCount = docker([
       'exec',
@@ -720,10 +773,8 @@ async function exercise(config, manifest) {
     const windows = process.platform === 'win32'
     app = upstream
       ? spawn(
-          windows ? 'cmd.exe' : 'npm',
-          windows
-            ? ['/d', '/c', 'npm', 'run', startScript]
-            : ['run', startScript],
+          windows ? 'cmd.exe' : pm,
+          windows ? ['/d', '/c', pm, 'run', startScript] : ['run', startScript],
           {
             cwd: root,
             env: startEnv,
@@ -760,6 +811,39 @@ async function exercise(config, manifest) {
           })
         ).status
       assert.equal(await getStatus('/'), 200, 'public GET /')
+      if (config.recipeVersion >= 14) {
+        assert.equal(await getStatus('/?name=test'), 200)
+        assert.equal(
+          await getStatus('/?name=' + 'x'.repeat(81)),
+          400,
+          'Request validation must reject an oversized name',
+        )
+        if (config.validation === 'class-validator')
+          assert.equal(await getStatus('/?unexpected=true'), 400)
+        if (config.docs === 'none') {
+          for (const route of ['/docs', '/openapi.json'])
+            assert.equal(await getStatus(route), 404)
+        } else {
+          const spec = await fetch(origin + '/openapi.json')
+          assert.equal(spec.status, 200)
+          const doc = await spec.json()
+          assert.ok(
+            doc.openapi && doc.paths?.['/health']?.get,
+            'Expected the generated OpenAPI document',
+          )
+          const ui = await fetch(origin + '/docs')
+          assert.equal(ui.status, 200)
+          if (config.docs === 'swagger') {
+            const css = await fetch(origin + '/docs/swagger-ui.css')
+            assert.equal(css.status, 200)
+            assert.match(css.headers.get('content-type') ?? '', /text\/css/i)
+          }
+          assert.match(
+            await ui.text(),
+            config.docs === 'swagger' ? /swagger-ui/i : /scalar/i,
+          )
+        }
+      }
       if (config.auth === 'none') {
         assert.equal(await getStatus('/me'), 404, 'auth-free GET /me')
         assert.equal(
@@ -778,7 +862,8 @@ async function exercise(config, manifest) {
             path.join(browserTools, 'package.json'),
             '{"private":true}\n',
           )
-          runNpm(
+          runManager(
+            'npm',
             [
               'install',
               '--no-save',

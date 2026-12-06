@@ -1,14 +1,16 @@
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile, writeFile, rm } from 'node:fs/promises'
 import path from 'node:path'
+import { parse, stringify } from 'yaml'
 
 export async function configureFullstack(
   stage: string,
   projectName: string,
   pkg: { name: string; scripts: Record<string, string> },
   turbo: string,
-  npmVersion: string,
+  pmVersion: string,
   sessions: boolean,
   start = false,
+  pm = 'npm',
 ) {
   const json = (file: string, value: unknown) =>
     writeFile(path.join(stage, file), JSON.stringify(value, null, 2) + '\n')
@@ -21,13 +23,43 @@ export async function configureFullstack(
   )
     throw new Error('The selected web starter did not produce a web workspace.')
   pkg.name = '@app/api'
-  pkg.scripts.dev = 'npm run start:dev'
+  pkg.scripts.dev = pm + ' run start:dev'
   web.name = '@app/web'
   web.scripts['start:prod'] = start
     ? 'node .output/server/index.mjs'
     : 'next start'
   if (!/^\d+\.\d+\.\d+$/.test(turbo))
     throw new Error('Could not resolve a stable Turborepo release.')
+  if (pm === 'pnpm') {
+    // Official starters may write pnpm build policies in the child project.
+    const child = path.join(stage, 'apps/web/pnpm-workspace.yaml')
+    const source = await readFile(child, 'utf8').catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+        return ''
+      },
+    )
+    const workspace = { ...web.pnpm, ...parse(source), packages: ['apps/*'] }
+    if (
+      Number.parseInt(pmVersion, 10) >= 11 &&
+      workspace.onlyBuiltDependencies
+    ) {
+      workspace.allowBuilds = {
+        ...Object.fromEntries(
+          workspace.onlyBuiltDependencies.map((name: string) => [name, true]),
+        ),
+        ...workspace.allowBuilds,
+      }
+      delete workspace.onlyBuiltDependencies
+    }
+    await writeFile(
+      path.join(stage, 'pnpm-workspace.yaml'),
+      stringify(workspace),
+    )
+    await rm(child, { force: true })
+  }
+  delete web.pnpm
+  delete web.packageManager
   await json('apps/api/package.json', pkg)
   await json('apps/web/package.json', web)
   await json('package.json', {
@@ -35,7 +67,7 @@ export async function configureFullstack(
     betterNest: 'agent-first',
     private: true,
     workspaces: ['apps/api', 'apps/web'],
-    packageManager: 'npm@' + npmVersion,
+    packageManager: pm + '@' + pmVersion,
     scripts: {
       dev: 'turbo run dev',
       build: 'turbo run build',

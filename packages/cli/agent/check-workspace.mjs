@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { readFile, writeFile, rm } from 'node:fs/promises'
+import { access, readdir, readFile, writeFile, rm } from 'node:fs/promises'
 import path from 'node:path'
 
 export function checkPackage(pkg, config, scope, file) {
@@ -19,9 +19,26 @@ export function checkPackage(pkg, config, scope, file) {
     'mongoose',
     '@nestjs/mongoose',
     'better-sqlite3',
-    'class-validator',
-    '@nestjs/swagger',
-    '@scalar/nestjs-api-reference',
+    ...(scope === 'api' &&
+    config.validation === 'class-validator' &&
+    config.recipeVersion >= 14
+      ? []
+      : ['class-validator']),
+    ...(scope === 'api' && config.docs !== 'none' && config.recipeVersion >= 14
+      ? []
+      : ['@nestjs/swagger']),
+    ...(scope === 'api' &&
+    config.docs === 'scalar' &&
+    config.recipeVersion >= 14
+      ? []
+      : ['@scalar/nestjs-api-reference']),
+    ...(config.recipeVersion >= 14
+      ? [
+          'eslint',
+          'eslint-config-next',
+          config.formatter === 'oxfmt' ? 'prettier' : 'oxfmt',
+        ]
+      : []),
     '@t3-oss/env-nextjs',
     ...(config.recipeVersion >= 12 ? ['@t3-oss/env-core'] : []),
     ...(scope === 'web' && config.frontend === 'tanstack-start'
@@ -91,7 +108,8 @@ export function checkEnvironmentExample(config, scope, file, settings) {
 }
 
 // npm is a command shim on Windows. Arguments are fixed CLI literals.
-export function runNpm(
+export function runManager(
+  pm,
   args,
   env = process.env,
   stdio = 'inherit',
@@ -100,8 +118,8 @@ export function runNpm(
 ) {
   const options = { env, stdio, cwd, timeout }
   if (process.platform === 'win32')
-    execFileSync('cmd.exe', ['/d', '/c', 'npm', ...args], options)
-  else execFileSync('npm', args, options)
+    execFileSync('cmd.exe', ['/d', '/c', pm, ...args], options)
+  else execFileSync(pm, args, options)
 }
 
 // Exercise the saved root scripts and Turbo configuration inside the scratch checkout.
@@ -137,7 +155,8 @@ fs.writeFileSync(path.join(__dirname, process.argv[2] + '.json'), JSON.stringify
       await writeFile(file, JSON.stringify(pkg))
     }
     for (const task of ['dev', 'start']) {
-      runNpm(
+      runManager(
+        config.pm ?? 'npm',
         ['run', task],
         { ...process.env, ...values, CI: 'true', TURBO_FORCE: 'true' },
         'inherit',
@@ -164,4 +183,66 @@ fs.writeFileSync(path.join(__dirname, process.argv[2] + '.json'), JSON.stringify
     for (const [file, original] of originals) await writeFile(file, original)
     await rm(probe, { force: true })
   }
+}
+
+export async function checkTooling(root, config, lockfile) {
+  const pm = config.pm
+  const fullstack = config.arch === 'monorepo'
+  const rootPkg = JSON.parse(
+    await readFile(path.join(root, 'package.json'), 'utf8'),
+  )
+  assert.ok(
+    rootPkg.packageManager?.startsWith(pm + '@'),
+    'Root packageManager must match ' + pm,
+  )
+  await access(path.join(root, lockfile))
+  if (fullstack && pm === 'pnpm')
+    await readFile(path.join(root, 'pnpm-workspace.yaml'))
+  for (const dir of fullstack ? ['apps/api', 'apps/web'] : ['.']) {
+    const pkg = JSON.parse(
+      await readFile(path.join(root, dir, 'package.json'), 'utf8'),
+    )
+    assert.ok(
+      pkg.devDependencies?.oxlint && /\boxlint\b/.test(pkg.scripts?.lint),
+      'Missing Oxlint in ' + dir,
+    )
+    const files = await readdir(path.join(root, dir))
+    const unwanted =
+      config.formatter === 'oxfmt'
+        ? /^(?:\.prettier(?:rc|ignore)|prettier\.config)/
+        : /^(?:\.oxfmt|oxfmt\.config)/
+    for (const file of files)
+      assert.ok(
+        !/^(?:eslint\.config|\.eslint(?:rc|ignore))/.test(file) &&
+          !unwanted.test(file),
+        'Unselected tooling configuration in ' + dir + '/' + file,
+      )
+    const fmt = config.formatter
+    assert.ok(
+      pkg.devDependencies?.[fmt] &&
+        ['format', 'format:check'].every((name) =>
+          pkg.scripts?.[name]?.includes(fmt),
+        ),
+      'Missing ' + fmt + ' formatter scripts in ' + dir,
+    )
+  }
+  const api = JSON.parse(await readFile('package.json', 'utf8'))
+  const selected = [
+    ...(config.validation === 'class-validator'
+      ? ['class-validator', 'class-transformer']
+      : []),
+    ...(config.docs !== 'none' ? ['@nestjs/swagger'] : []),
+    ...(config.docs === 'scalar' ? ['@scalar/nestjs-api-reference'] : []),
+  ]
+  for (const name of selected)
+    assert.ok(api.dependencies?.[name], 'Missing runtime dependency: ' + name)
+  const common = await readdir('src/common').catch((e) => {
+    if (e.code === 'ENOENT') return []
+    throw e
+  })
+  assert.equal(
+    common.includes('openapi'),
+    config.docs !== 'none',
+    'src/common/openapi must match the docs choice',
+  )
 }

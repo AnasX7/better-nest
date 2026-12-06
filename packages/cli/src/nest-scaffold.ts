@@ -20,6 +20,8 @@ export interface ScaffoldSettings {
   mcpServers: Servers
   auth: string
   frontend?: string
+  pm?: string
+  formatter?: string
   arch: string
 }
 
@@ -30,6 +32,9 @@ export async function scaffoldNest(
   settings: ScaffoldSettings,
 ) {
   const { projectName, git, agent: client, mcpServers: servers } = settings
+  const pm = settings.pm ?? 'npm'
+  if (!['npm', 'pnpm', 'bun'].includes(pm))
+    throw new Error('Unknown package manager')
   const fullstack = settings.arch === 'monorepo'
   const start = settings.frontend === 'tanstack-start'
   const sessions = settings.auth === 'better-auth'
@@ -47,11 +52,12 @@ export async function scaffoldNest(
     capture: boolean,
     cwd = stage,
     overrides: NodeJS.ProcessEnv = {},
+    command = 'npm',
   ) => {
     const windows = process.platform === 'win32'
     return execFileSync(
-      windows ? 'cmd.exe' : 'npm',
-      windows ? ['/d', '/c', 'npm', ...args] : args,
+      windows ? 'cmd.exe' : command,
+      windows ? ['/d', '/c', command, ...args] : args,
       {
         cwd,
         env: { ...env, ...overrides },
@@ -74,7 +80,7 @@ export async function scaffoldNest(
     '--directory',
     '.',
     '--package-manager',
-    'npm',
+    pm,
     '--type',
     'esm',
     '--skip-install',
@@ -146,6 +152,10 @@ export async function scaffoldNest(
     throw new Error(
       'The official Nest starter did not produce the expected project and test scripts.',
     )
+  // Use the project's manager version for reproducible Turbo installs.
+  const pmVersion = npm(['--version'], true, stage, {}, pm).trim()
+  if (!/^\d+\.\d+\.\d+$/.test(pmVersion))
+    throw new Error('Could not resolve the installed ' + pm + ' version')
   if (fullstack) {
     // Both initializers run inside the staging directory. Only the workspace root owns Git and the lockfile.
     if (start) {
@@ -165,10 +175,9 @@ export async function scaffoldNest(
           '--blank',
           '--deployment',
           'nitro',
-          '--toolchain',
-          'eslint',
+          ...(settings.formatter ? [] : ['--toolchain', 'eslint']),
           '--package-manager',
-          'npm',
+          pm,
           '--no-install',
           '--no-git',
           '--intent',
@@ -205,8 +214,8 @@ export async function scaffoldNest(
             '--app',
             '--empty',
             '--src-dir',
-            '--eslint',
-            '--use-npm',
+            settings.formatter ? '--no-linter' : '--eslint',
+            '--use-' + pm,
             '--skip-install',
             '--disable-git',
             '--no-agent-feedback',
@@ -224,17 +233,51 @@ export async function scaffoldNest(
       projectName,
       pkg,
       npm(['view', 'turbo@latest', 'version'], true).trim(),
-      npm(['--version'], true).trim(),
+      pmVersion,
       sessions,
       start,
+      pm,
     )
     if (git) execFileSync('git', ['init', '--quiet'], { cwd: stage })
   } else {
     pkg.betterNest = 'agent-first'
+    pkg.packageManager = pm + '@' + pmVersion
     await writeFile(
       path.join(stage, 'package.json'),
       JSON.stringify(pkg, null, 2) + '\n',
     )
+  }
+  if (settings.formatter) {
+    const formatter = settings.formatter
+    if (!['prettier', 'oxfmt'].includes(formatter))
+      throw new Error('Unknown formatter')
+    const versions = new Map<string, string>()
+    for (const dir of fullstack ? [api, path.join(stage, 'apps/web')] : [api]) {
+      const file = path.join(dir, 'package.json')
+      const manifest = JSON.parse(await readFile(file, 'utf8'))
+      const deps = (manifest.devDependencies ??= {})
+      for (const tool of ['oxlint', formatter]) {
+        if (!deps[tool]) {
+          if (!versions.has(tool))
+            versions.set(
+              tool,
+              npm(['view', tool + '@latest', 'version'], true).trim(),
+            )
+          deps[tool] = versions.get(tool)
+        }
+      }
+      if (formatter === 'oxfmt') {
+        delete deps.prettier
+        await rm(path.join(dir, '.prettierrc'), { force: true })
+      }
+      manifest.scripts.lint =
+        dir === api && manifest.scripts.lint?.startsWith('oxlint')
+          ? manifest.scripts.lint
+          : 'oxlint src'
+      manifest.scripts.format = formatter + ' --write src'
+      manifest.scripts['format:check'] = formatter + ' --check src'
+      await writeFile(file, JSON.stringify(manifest, null, 2) + '\n')
+    }
   }
   const webIgnore = start ? '\n.output/\n.nitro/' : '\n.next/'
   await appendFile(
@@ -244,7 +287,7 @@ export async function scaffoldNest(
   )
   await writeFile(
     path.join(stage, 'README.md'),
-    quickstart(projectName, fullstack, sessions, start),
+    quickstart(projectName, fullstack, sessions, start, pm),
   )
   await writeProjectMcp(stage, client, servers)
   await rename(stage, target)
