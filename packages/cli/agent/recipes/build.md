@@ -6,20 +6,34 @@ Use the choices saved beside BUILD.md throughout the build. Remove starter depen
 
 Keep src/main.ts for HTTP bootstrap and src/app.module.ts for feature composition. Keep the public GET / example in src/app.controller.ts. Group health behavior and tests in src/health/health.module.ts, health.controller.ts and health.controller.spec.ts. Generate new Nest modules and controllers with the installed Nest CLI schematics where applicable and adapt them to the project.
 
-Install `@nestjs/config` and `@t3-oss/env-core` as direct API runtime dependencies. In src/config/env.validation.ts export a pure `validateEnv(raw: NodeJS.ProcessEnv)` calling T3's createEnv with Zod server validators, explicit runtimeEnvStrict mappings from raw, and emptyStringAsUndefined: true. Export `type Env = ReturnType<typeof validateEnv>`. Parse PORT into an integer from 1 to 65535 and DATABASE_URL into a PostgreSQL URL string. Default PORT to 3000 for standalone. For full-stack map PORT from raw.API_PORT ?? raw.PORT and default to 3001. Include only the keys for this selection. Importing the validator must work without a configured process or a local environment file.
+Install `@nestjs/config` and `zod` as direct API runtime dependencies. Confirm the locked ConfigModule accepts a Standard Schema in validationSchema. In src/config/env.validation.ts export one Zod schema named envSchema and infer the output type with `export type Env = z.infer<typeof envSchema>`. Validate only the selected keys and strip unrelated variables. The schema must be safe to import without reading files or process.env.
 
-In src/config/env.config.ts register the validated values as a named Nest provider:
+Use this standalone schema in src/config/env.validation.ts:
 
 ```ts
-import { registerAs } from '@nestjs/config'
-import { validateEnv } from './env.validation.js'
+import { z } from 'zod'
 
-export const envConfig = registerAs('env', () => validateEnv(process.env))
+export const envSchema = z.object({
+  DATABASE_URL: z.url({ protocol: /^postgres(?:ql)?$/ }),
+  PORT: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().min(1).max(65535).default(3000),
+  ),
+})
+
+export type Env = z.infer<typeof envSchema>
 ```
 
-Register `ConfigModule.forRoot({ isGlobal: true, load: [envConfig] })` once in AppModule. Let Nest load the optional API .env with existing process variables taking precedence. Resolve the port in main.ts with `app.get<Env>(envConfig.KEY).PORT`. Inject the same token into providers using `@Inject(envConfig.KEY) env: Env`. For isolated Nest tests provide the token explicitly or import the configured root module.
+For full-stack normalize the input inside the schema using z.preprocess so PORT comes from API_PORT ?? PORT before port validation, with a default of 3001. Keep API_PORT out of the parsed output. Add integration-specific fields to the same object only when selected.
 
-In src/config/env.cli.ts export `readCliEnv()` for commands that run outside Nest. Inside this function load the optional .env from the API working directory using Node's loadEnvFile when the file exists, then return validateEnv(process.env). Preserve injected variables and surface read or validation errors. Both the validator and the CLI helper must be safe to import without side effects.
+Register `ConfigModule.forRoot({ isGlobal: true, validationSchema: envSchema })` once in AppModule. Nest loads the optional API .env with injected process variables taking precedence. Read validated values from ConfigService<Env, true> with type inference, e.g. in main.ts:
+
+```ts
+const config = app.get<ConfigService<Env, true>>(ConfigService)
+await app.listen(config.get('PORT', { infer: true }), '0.0.0.0')
+```
+
+In src/config/env.cli.ts export `readCliEnv(): Env` for commands that run outside Nest. Inside this function load the optional .env from the API working directory using Node's loadEnvFile when the file exists, then return `envSchema.parse(process.env)`. Preserve injected variables and surface read or validation errors. Standalone tools import this helper directly.
 
 Consult the listed maintainer documentation for each integration. Inspect published engines and peer ranges and install with npm --engine-strict --strict-peer-deps. Lock compatible versions of the runtime and its generators. Record exact versions, source links and fallbacks. Ask before changing a confirmed stack choice.
 

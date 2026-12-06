@@ -21,12 +21,13 @@ const withAuth = config.auth === 'better-auth'
 const source = (await readdir('src', { recursive: true })).map((file) =>
   file.split(path.sep).join('/'),
 )
-const namedConfig = config.recipeVersion >= 11
+const nestConfig = config.recipeVersion >= 11
+const directSchema = config.recipeVersion >= 12
 const required = [
   'app.module.ts',
   'app.controller.ts',
-  ...(namedConfig
-    ? ['config/env.validation.ts', 'config/env.config.ts', 'config/env.cli.ts']
+  ...(nestConfig
+    ? ['config/env.validation.ts', 'config/env.cli.ts']
     : ['config/env.ts']),
   'database/database.module.ts',
   'database/database.ts',
@@ -34,6 +35,7 @@ const required = [
   'health/health.module.ts',
   'health/health.controller.ts',
 ]
+if (config.recipeVersion === 11) required.push('config/env.config.ts')
 if (withAuth)
   required.push(
     'auth/auth.module.ts',
@@ -84,23 +86,49 @@ function checkEnv(env) {
 }
 
 const { AppModule } = await compiled('app.module.js')
-if (namedConfig) {
-  const { validateEnv } = await compiled('config/env.validation.js')
-  const { envConfig } = await compiled('config/env.config.js')
+if (nestConfig) {
+  const { envSchema, validateEnv } = await compiled('config/env.validation.js')
+  const parse = directSchema ? (raw) => envSchema.parse(raw) : validateEnv
   const { Test } = projectRequire('@nestjs/testing')
   const fullstack = config.arch === 'monorepo'
   const raw = { ...process.env, API_PORT: '4312', PORT: '4311' }
-  assert.equal(validateEnv(raw).PORT, fullstack ? 4312 : 4311)
+  assert.equal(parse(raw).PORT, fullstack ? 4312 : 4311)
   delete raw.API_PORT
   delete raw.PORT
-  assert.equal(validateEnv(raw).PORT, fullstack ? 3001 : 3000)
+  assert.equal(parse(raw).PORT, fullstack ? 3001 : 3000)
   const fixture = await Test.createTestingModule({
     imports: [AppModule],
   }).compile()
   try {
-    const env = fixture.get(envConfig.KEY)
-    checkEnv(env)
-    assert.equal(env.PORT, validateEnv(process.env).PORT)
+    if (directSchema) {
+      const { ConfigService } = projectRequire('@nestjs/config')
+      const configService = fixture.get(ConfigService)
+      const { readCliEnv } = await compiled('config/env.cli.js')
+      const expected = parse(process.env)
+      const cli = readCliEnv()
+      checkEnv(expected)
+      for (const key of Object.keys(expected)) {
+        assert.ok(
+          configService.getOrThrow(key) === expected[key],
+          'Nest configuration differs for ' + key,
+        )
+        assert.ok(
+          cli[key] === expected[key],
+          'CLI configuration differs for ' + key,
+        )
+      }
+      assert.throws(() => parse({ ...raw, PORT: '65536' }))
+      assert.throws(() =>
+        parse({ ...raw, DATABASE_URL: 'https://example.test' }),
+      )
+      if (withAuth)
+        assert.throws(() => parse({ ...raw, BETTER_AUTH_SECRET: '' }))
+    } else {
+      const { envConfig } = await compiled('config/env.config.js')
+      const env = fixture.get(envConfig.KEY)
+      checkEnv(env)
+      assert.equal(env.PORT, parse(process.env).PORT)
+    }
   } finally {
     await fixture.close()
   }
@@ -155,7 +183,7 @@ if (withAuth) {
     // Resolve the service across a Nest module boundary, as a consumer would.
     const consumer = Symbol('auth-consumer')
     const fixture = await Test.createTestingModule({
-      imports: namedConfig ? [AppModule, AuthModule] : [AuthModule],
+      imports: nestConfig ? [AppModule, AuthModule] : [AuthModule],
       providers: [
         {
           provide: consumer,

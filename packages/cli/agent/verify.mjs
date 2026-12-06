@@ -193,7 +193,7 @@ async function verify() {
         )
   }
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(config.recipeVersion) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].includes(config.recipeVersion) ||
     config.pm !== 'npm' ||
     config.db !== 'postgres' ||
     !['better-auth', 'none'].includes(config.auth)
@@ -476,7 +476,7 @@ async function exercise(config, manifest) {
           'Unselected workspace or package manager file: ' + name,
         )
     }
-    if (config.recipeVersion >= 8)
+    if (config.recipeVersion >= 8 && config.recipeVersion < 12)
       assert.ok(
         pkg.dependencies?.['@t3-oss/env-core'],
         'Missing runtime dependency: @t3-oss/env-core',
@@ -486,6 +486,8 @@ async function exercise(config, manifest) {
         pkg.dependencies?.['@nestjs/config'],
         'Missing runtime dependency: @nestjs/config',
       )
+    if (config.recipeVersion >= 12)
+      assert.ok(pkg.dependencies?.zod, 'Missing runtime dependency: zod')
     const selected = [
       '@nestjs/platform-' +
         (config.recipeVersion >= 4 ? config.http : 'fastify'),

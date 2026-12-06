@@ -77,7 +77,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 11,
+    recipeVersion: 12,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -90,11 +90,11 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
   expect(plan).toContain('GET /me on AppController')
   expect(plan).toContain('src/auth/auth.service.ts')
   expect(plan).toContain('env: Env')
-  expect(plan).toContain('load: [envConfig]')
-  expect(plan).toContain('inject: [Database, envConfig.KEY]')
+  expect(plan).toContain('validationSchema: envSchema')
+  expect(plan).toContain('inject: [Database, ConfigService]')
   expect(plan).toContain('readCliEnv()')
-  expect(plan).toContain('@t3-oss/env-core')
-  expect(plan).toContain('https://env.t3.gg/docs/core')
+  expect(plan).not.toContain('@t3-oss/env-core')
+  expect(plan).toContain('envSchema.parse(process.env)')
   expect(plan).toContain(
     '--config src/auth/auth.cli.ts --output src/database/schema/auth.schema.ts',
   )
@@ -131,7 +131,7 @@ it('omits auth resources for an API without auth and preserves the first handoff
   expect(plan).not.toContain('mcp.better-auth.com')
   expect(plan).not.toContain('--config src/auth/auth.cli.ts')
   expect(plan).toContain('Authentication is disabled.')
-  expect(plan).toContain('@t3-oss/env-core')
+  expect(plan).not.toContain('@t3-oss/env-core')
   expect(plan).not.toContain('src/auth/auth.service.ts')
   expect(plan).toContain('./src/database/schema/*.schema.ts')
   expect(
@@ -323,6 +323,7 @@ it('rejects leftovers in the generated app even when the saved choices are corre
   for (const extra of [
     '@nestjs/platform-express',
     '@nestjs/cache-manager',
+    '@t3-oss/env-core',
     'better-auth',
   ]) {
     await manifest({ [extra]: '1' })
@@ -336,13 +337,9 @@ it('rejects leftovers in the generated app even when the saved choices are corre
   }
   await manifest({})
   expect(verify().stderr).toContain(
-    'Missing runtime dependency: @t3-oss/env-core',
-  )
-  await manifest({ '@t3-oss/env-core': '1' })
-  expect(verify().stderr).toContain(
     'Missing runtime dependency: @nestjs/config',
   )
-  await manifest({ '@t3-oss/env-core': '1', '@nestjs/config': '1' })
+  await manifest({ '@nestjs/config': '1' })
   await writeFile(path.join(project, 'pnpm-lock.yaml'), '')
   expect(verify().stderr).toContain(
     'Unselected workspace or package manager file: pnpm-lock.yaml',

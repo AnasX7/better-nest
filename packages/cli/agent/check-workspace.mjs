@@ -23,6 +23,7 @@ export function checkPackage(pkg, config, scope, file) {
     '@nestjs/swagger',
     '@scalar/nestjs-api-reference',
     '@t3-oss/env-nextjs',
+    ...(config.recipeVersion >= 12 ? ['@t3-oss/env-core'] : []),
     ...(scope === 'web' && config.frontend === 'tanstack-start'
       ? ['next', 'next-devtools-mcp']
       : ['@tanstack/react-router', '@tanstack/react-start']),

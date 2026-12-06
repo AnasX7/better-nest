@@ -2,17 +2,23 @@
 
 Check the installed adapter's package exports, peers and maintainer README at its release tag or published commit. Use that version's instructions for the selected HTTP adapter’s body parsing, cookies, trusted origins and guards. Use the official Better Auth skills and documentation MCP when available, with the maintainer documentation as fallback. Record the resolved version and source links for any compatibility decision.
 
-In src/auth/auth.ts define `createAuth(db, env: Env)`. Import Env as a type from src/config/env.validation.ts. Add BETTER_AUTH_URL (an HTTP or HTTPS URL) and BETTER_AUTH_SECRET (at least 32 characters) to the API’s T3 Env server schema and runtimeEnvStrict mapping. Pass the validated Env into the factory at both entry points. Configure email/password sign-up and sign-in at /api/auth. Use the same factory in src/auth/auth.cli.ts and at runtime.
+In src/auth/auth.ts define `createAuth(db, env: Env)`. Import Env as a type from src/config/env.validation.ts. Add BETTER_AUTH_URL (an HTTP or HTTPS URL) and BETTER_AUTH_SECRET (at least 32 characters) to envSchema in src/config/env.validation.ts. Pass the validated Env into the factory at both entry points. Configure email/password sign-up and sign-in at /api/auth. Use the same factory in src/auth/auth.cli.ts and at runtime.
 
 In src/auth/auth.module.ts register the adapter in the local AuthModule's imports. AppModule imports this local module.
 
 ```ts
 BetterAuthModule.forRootAsync({
   imports: [DatabaseModule],
-  inject: [Database, envConfig.KEY],
-  useFactory: (database: Database, env: Env) => ({
-    auth: createAuth(database.db, env),
-  }),
+  inject: [Database, ConfigService],
+  useFactory: (database: Database, config: ConfigService<Env, true>) => {
+    const env: Env = {
+      PORT: config.get('PORT', { infer: true }),
+      DATABASE_URL: config.get('DATABASE_URL', { infer: true }),
+      BETTER_AUTH_URL: config.get('BETTER_AUTH_URL', { infer: true }),
+      BETTER_AUTH_SECRET: config.get('BETTER_AUTH_SECRET', { infer: true }),
+    }
+    return { auth: createAuth(database.db, env) }
+  },
 })
 ```
 
