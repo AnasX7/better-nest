@@ -18,6 +18,10 @@ const config = JSON.parse(
   ),
 )
 const withAuth = config.auth === 'better-auth'
+const prisma = config.orm === 'prisma'
+const authSchema = prisma
+  ? 'database/schema/auth.prisma'
+  : 'database/schema/auth.schema.ts'
 const source = (await readdir('src', { recursive: true })).map((file) =>
   file.split(path.sep).join('/'),
 )
@@ -31,7 +35,7 @@ const required = [
     : ['config/env.ts']),
   'database/database.module.ts',
   'database/database.ts',
-  'database/schema/index.ts',
+  prisma ? 'database/schema/schema.prisma' : 'database/schema/index.ts',
   'health/health.module.ts',
   'health/health.controller.ts',
 ]
@@ -41,15 +45,25 @@ if (withAuth)
     'auth/auth.module.ts',
     'auth/auth.ts',
     'auth/auth.cli.ts',
-    'database/schema/auth.schema.ts',
+    authSchema,
   )
 else
   assert.ok(
-    !source.includes('auth') &&
-      !source.includes('database/schema/auth.schema.ts'),
+    !source.includes('auth') && !source.includes(authSchema),
     'Unexpected auth feature or schema in an auth-free project',
   )
 if (withAuth && config.recipeVersion >= 7) required.push('auth/auth.service.ts')
+if (config.recipeVersion >= 16) {
+  for (const file of source) {
+    if (file.endsWith('.prisma'))
+      assert.ok(
+        prisma && file.startsWith('database/schema/'),
+        'Unexpected Prisma schema: src/' + file,
+      )
+    if (prisma && file.startsWith('database/schema/') && file.endsWith('.ts'))
+      assert.fail('Unexpected TypeScript schema in Prisma setup: src/' + file)
+  }
+}
 for (const file of required)
   assert.ok(source.includes(file), 'Missing src/' + file)
 for (const file of source.filter(
@@ -238,6 +252,8 @@ if (withAuth) {
       await fixture.close()
     }
   }
+}
+if (withAuth && !prisma) {
   const generated = await compiled('database/schema/auth.schema.js')
   const schema = await compiled('database/schema/index.js')
   const exports = Object.entries(generated)

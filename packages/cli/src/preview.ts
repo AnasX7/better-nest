@@ -38,6 +38,10 @@ const frontendOptions = [
   { value: 'next', label: 'Next.js App Router' },
   { value: 'tanstack-start', label: 'TanStack Start' },
 ]
+const ormOptions = [
+  { value: 'drizzle', label: 'Drizzle' },
+  { value: 'prisma', label: 'Prisma ORM 7' },
+]
 const authOptions = [
   { value: 'better-auth', label: 'Better Auth (email and password)' },
   { value: 'none', label: 'None' },
@@ -212,6 +216,11 @@ export async function preview(args: string[]) {
       new Option('--http <adapter>').choices(httpOptions.map((o) => o.value)),
     )
     .addOption(
+      new Option('--orm <orm>', 'PostgreSQL ORM').choices(
+        ormOptions.map((o) => o.value),
+      ),
+    )
+    .addOption(
       new Option('--auth <auth>').choices(authOptions.map((o) => o.value)),
     )
     .addOption(new Option('--agent <agent>').choices(agentValues))
@@ -243,6 +252,7 @@ export async function preview(args: string[]) {
     options.setup ?? (options.frontend ? 'fullstack' : 'standalone')
   let frontend: string = options.frontend ?? 'next'
   let http: string = options.http ?? stack.http
+  let orm: string = options.orm ?? stack.orm
   let auth: string = options.auth ?? 'better-auth'
   const selected: Record<string, string> = {}
   for (const [key, choice] of Object.entries(tooling))
@@ -329,6 +339,14 @@ export async function preview(args: string[]) {
           initialValue: http,
         }),
       )
+    if (!options.yes && !options.orm)
+      orm = answer(
+        await select({
+          message: 'PostgreSQL ORM',
+          options: ormOptions,
+          initialValue: orm,
+        }),
+      )
     if (!options.yes && !options.auth)
       auth = answer(
         await select({
@@ -361,7 +379,7 @@ export async function preview(args: string[]) {
     const serverNames = Object.keys(servers)
       .map((id) => id.replaceAll('_', ' '))
       .join(', ')
-    mcpSummary = `MCP servers: ${serverNames} → ${destination}. Drizzle Kit MCP is conditional on the installed CLI.`
+    mcpSummary = `MCP servers: ${serverNames} → ${destination}. ${orm === 'prisma' ? 'Prisma' : 'Drizzle Kit'} MCP is conditional on the installed CLI.`
     if (options.yes) break
     note(
       [
@@ -372,7 +390,7 @@ export async function preview(args: string[]) {
           http,
           stack.api === 'none' ? 'REST' : stack.api,
           selected.validation,
-          stack.db + ' + ' + stack.orm,
+          stack.db + ' + ' + ormOptions.find((o) => o.value === orm)!.label,
           selected.pm,
           'oxlint + ' + selected.formatter,
           'API docs: ' + selected.docs,
@@ -387,6 +405,7 @@ export async function preview(args: string[]) {
       !cli.args[0] ||
       (!options.setup && !options.frontend) ||
       !options.http ||
+      !options.orm ||
       !options.auth ||
       Object.keys(tooling).some((key) => !options[key]) ||
       (setup === 'fullstack' && !options.frontend)
@@ -408,11 +427,12 @@ export async function preview(args: string[]) {
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 15,
+    recipeVersion: 16,
     setupId: randomUUID(),
     projectName,
     ...stack,
     ...selected,
+    orm,
     lint: 'oxlint',
     addons: selected.docs === 'none' ? [] : [selected.docs],
     ...(fullstack ? { arch: 'monorepo', frontend } : {}),
@@ -422,10 +442,11 @@ export async function preview(args: string[]) {
     install: options.install,
   }
   const { target, local: handoff, pending } = setupPaths(projectName)
-  const recipes = ['build', http, stack.db + '-' + stack.orm]
+  const recipes = ['build', http, stack.db + '-' + orm]
   if (fullstack) recipes.unshift('fullstack', frontend)
   if (auth === 'better-auth') {
-    recipes.push('better-auth')
+    recipes.push('better-auth', 'better-auth-' + orm)
+    if (http === 'node') recipes.push('better-auth-node')
     if (fullstack) recipes.push('better-auth-client', frontend + '-auth')
   }
   const instructions = await Promise.all(
@@ -580,8 +601,10 @@ export async function resume(args: string[]) {
           saved.addons,
           saved.docs === 'none' ? [] : [saved.docs],
         ))) ||
+    (saved.recipeVersion >= 16 &&
+      !ormOptions.some((o) => o.value === saved.orm)) ||
     saved.projectName !== projectName ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(
       saved.recipeVersion,
     ) ||
     (saved.recipeVersion >= 10 &&

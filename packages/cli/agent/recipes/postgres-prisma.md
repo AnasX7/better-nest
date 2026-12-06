@@ -1,0 +1,11 @@
+## PostgreSQL with Prisma ORM 7
+
+Use the latest compatible stable **7.x** release of prisma (dev), @prisma/client and @prisma/adapter-pg (runtime), pinned to the same exact version. Verify Node, TypeScript and Better Auth peer ranges before installing. Use the locked Prisma 7 CLI in the API workspace for all commands.
+
+Keep prisma.config.ts at the API root. Set schema to src/database/schema, migrations.path to src/database/migrations, and datasource.url to readCliEnv().DATABASE_URL. In src/database/schema/schema.prisma define the postgresql datasource and a prisma-client generator with ESM output at ../generated. Set importFileExtension to "js" for compiled Node ESM. Keep all model files in the schema folder. Exclude the generated client from formatting and linting. Provide db:generate (prisma generate), db:migrate (prisma migrate deploy) and a prebuild or explicit build step that generates the client on a clean checkout after env:init. Ensure start:dev also works on first run.
+
+The DatabaseModule exports Database from src/database/database.ts. Construct one PrismaClient with new PrismaPg({ connectionString: env.DATABASE_URL, connectionTimeoutMillis: 3000 }) using the validated Nest env. Reuse it for queries and auth, disconnect on shutdown, and implement GET /health with a SELECT 1 readiness query. Cover success and a bounded 5xx while PostgreSQL is offline in test/health.e2e-spec.ts.
+
+Generate and commit an initial SQL migration and migration_lock.toml using the locked Prisma 7 tooling. When sessions are selected, generate auth models before creating this migration. For an API without auth use a minimal application model if needed. Apply the committed history with migrate deploy to empty PostgreSQL. Provide db:check as prisma migrate diff --from-config-datasource --to-schema src/database/schema --exit-code. Run it after deployment to detect schema drift.
+
+Consult the project-local prisma-cli and prisma-client-api skills installed from prisma/skills. Inspect the locked CLI for its local mcp command and, when available, register a stdio server named prisma using the API workspace's installed prisma mcp command in the selected client's project configuration. For Other, include the command and API working directory in the handoff. Use the linked v7 documentation if an agent resource is unavailable.

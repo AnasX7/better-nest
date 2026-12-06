@@ -84,7 +84,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 15,
+    recipeVersion: 16,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -94,6 +94,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     auth: 'better-auth',
   })
   const plan = await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
+  expect(plan).not.toMatch(/prisma/i)
   expect(plan).toContain('GET /me on AppController')
   expect(plan).toContain('src/auth/auth.service.ts')
   expect(plan).toContain('env: Env')
@@ -112,6 +113,55 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
   )
   expect(await readdir(handoff)).toContain('check-layout.mjs')
   expect(result.stdout).toContain('BUILD.md')
+})
+
+it.each([
+  ['standalone', 'node', 'better-auth'],
+  ['standalone', 'express', 'none'],
+  ['fullstack', 'fastify', 'better-auth'],
+  ['fullstack', 'node', 'none'],
+])('isolates Prisma 7 in the %s %s %s handoff', async (setup, http, auth) => {
+  const root = await workspace()
+  const result = run(
+    root,
+    'demo',
+    '--setup',
+    setup,
+    '--http',
+    http,
+    '--orm',
+    'prisma',
+    '--auth',
+    auth,
+    '--yes',
+    '--no-install',
+  )
+  expect(result.status, result.stderr).toBe(0)
+  const project = path.join(root, 'demo')
+  const handoff = path.join(project, '.better-nest')
+  const config = JSON.parse(
+    await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
+  )
+  expect(config).toMatchObject({ orm: 'prisma', db: 'postgres', http, auth })
+  const guide = await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
+  expect(guide).toContain('prisma migrate deploy')
+  expect(guide.includes('Better Auth on native Node HTTP')).toBe(
+    http === 'node' && auth === 'better-auth',
+  )
+  expect(guide).not.toMatch(/drizzle/i)
+  expect(guide.includes('better-auth/adapters/prisma')).toBe(
+    auth === 'better-auth',
+  )
+  expect(guide.includes('src/database/schema/auth.prisma')).toBe(
+    auth === 'better-auth',
+  )
+  await writeFile(path.join(project, 'package-lock.json'), '{}')
+  const finish = spawnSync('node', ['.better-nest/verify.mjs', '--finish'], {
+    cwd: project,
+    encoding: 'utf8',
+  })
+  expect(finish.status, finish.stderr).toBe(0)
+  expect(await readdir(project)).not.toContain('.better-nest')
 })
 
 it('reports why verification cannot run in a directory without a confirmed project', async () => {
@@ -389,6 +439,7 @@ it('rejects leftovers in the generated app even when the saved choices are corre
     '@nestjs/platform-express',
     '@nestjs/cache-manager',
     '@t3-oss/env-core',
+    '@prisma/client',
     'better-auth',
   ]) {
     await manifest({ [extra]: '1' })

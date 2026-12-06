@@ -16,6 +16,19 @@ export function checkPackage(pkg, config, scope, file) {
     ...['express', 'fastify', 'node']
       .filter((adapter) => adapter !== config.http)
       .map((adapter) => '@nestjs/platform-' + adapter),
+    ...(config.recipeVersion >= 16 &&
+    (config.orm !== 'prisma' || scope !== 'api')
+      ? [
+          'prisma',
+          '@prisma/client',
+          '@prisma/adapter-pg',
+          '@better-auth/prisma-adapter',
+        ]
+      : []),
+    ...(config.recipeVersion >= 16 &&
+    (config.orm !== 'drizzle' || scope !== 'api')
+      ? ['drizzle-orm', 'drizzle-kit', '@better-auth/drizzle-adapter']
+      : []),
     'mongoose',
     '@nestjs/mongoose',
     'better-sqlite3',
@@ -81,6 +94,7 @@ export function checkPackage(pkg, config, scope, file) {
       'better-auth',
       '@thallesp/nestjs-better-auth',
       '@better-auth/drizzle-adapter',
+      '@better-auth/prisma-adapter',
     ])
       assert.ok(
         !Object.hasOwn(dependencies, name),

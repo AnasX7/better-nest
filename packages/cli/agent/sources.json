@@ -21,7 +21,6 @@
     "Better Auth CLI": "https://better-auth.com/docs/concepts/cli",
     "Nest integration maintainer": "https://github.com/ThallesP/nestjs-better-auth",
     "Nest integration": "https://better-auth.com/docs/integrations/nestjs",
-    "Drizzle adapter": "https://better-auth.com/docs/adapters/drizzle",
     "Agent resource directory": "https://better-auth.com/docs/ai-resources",
     "Official skills": "https://github.com/better-auth/skills",
     "Documentation MCP": "https://mcp.better-auth.com/mcp"
@@ -60,5 +59,20 @@
   "tanstack-start-auth": {
     "Start server functions": "https://tanstack.com/start/latest/docs/framework/react/guide/server-functions",
     "Authenticated routes": "https://tanstack.com/router/latest/docs/framework/react/guide/authenticated-routes"
+  },
+  "better-auth-drizzle": {
+    "Drizzle adapter": "https://better-auth.com/docs/adapters/drizzle"
+  },
+  "better-auth-prisma": {
+    "Better Auth Prisma adapter": "https://better-auth.com/docs/adapters/prisma"
+  },
+  "postgres-prisma": {
+    "Prisma ORM 7": "https://www.prisma.io/docs/orm/v7",
+    "Prisma CLI v7": "https://www.prisma.io/docs/cli/v7",
+    "Official skills": "https://github.com/prisma/skills",
+    "Prisma MCP": "https://www.prisma.io/docs/ai/tools/mcp-server"
+  },
+  "better-auth-node": {
+    "Nest integration middleware at the tested release": "https://github.com/ThallesP/nestjs-better-auth/blob/99d4a94e941e85ce98ddebec6d83b03a297da545/src/auth-module.ts"
   }
 }

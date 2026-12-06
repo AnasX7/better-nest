@@ -24,6 +24,7 @@ export interface ScaffoldSettings {
   auth: string
   frontend?: string
   pm?: string
+  orm?: string
   formatter?: string
   arch: string
 }
@@ -113,7 +114,21 @@ export async function scaffoldNest(
       'Nest skill installation was unavailable. Use the official Nest docs in BUILD.md.',
     )
   }
-  if (sessions) {
+  const skillPacks = []
+  if (sessions)
+    skillPacks.push({
+      recipe: 'better-auth',
+      skills: [
+        'better-auth-best-practices',
+        'email-and-password-best-practices',
+      ],
+    })
+  if (settings.orm === 'prisma')
+    skillPacks.push({
+      recipe: 'postgres-prisma',
+      skills: ['prisma-cli', 'prisma-client-api'],
+    })
+  for (const pack of skillPacks) {
     const sources = JSON.parse(
       await readFile(path.resolve(__dirname, '../agent/sources.json'), 'utf8'),
     )
@@ -125,10 +140,9 @@ export async function scaffoldNest(
           '--',
           'skills@latest',
           'add',
-          sources['better-auth']['Official skills'],
+          sources[pack.recipe]['Official skills'],
           '--skill',
-          'better-auth-best-practices',
-          'email-and-password-best-practices',
+          ...pack.skills,
           '--agent',
           client === 'claude'
             ? 'claude-code'
@@ -142,7 +156,8 @@ export async function scaffoldNest(
       )
     } catch {
       console.warn(
-        'Better Auth skills were unavailable. The official skill pack and docs are linked in BUILD.md.',
+        pack.recipe +
+          ' skills were unavailable. The official skill pack and docs are linked in BUILD.md.',
       )
     }
   }

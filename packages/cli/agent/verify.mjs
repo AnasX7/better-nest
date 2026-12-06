@@ -116,6 +116,7 @@ async function checkClient(config, handoff) {
         'better_auth_docs',
         'next_devtools',
         'drizzle_kit',
+        'prisma',
       ])
         assert.ok(
           !Object.hasOwn(servers, name),
@@ -140,6 +141,10 @@ async function checkClient(config, handoff) {
         'http',
         `Incorrect ${id} transport in ${file}`,
       )
+  }
+  if (config.recipeVersion >= 16) {
+    const unselected = config.orm === 'prisma' ? 'drizzle_kit' : 'prisma'
+    assert.ok(!servers?.[unselected], 'Unselected ORM MCP server in ' + file)
   }
   for (const id of ['better_auth_docs', 'next_devtools'])
     if (!Object.hasOwn(config.mcpServers, id))
@@ -204,7 +209,7 @@ async function verify() {
         )
   }
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(
       config.recipeVersion,
     ) ||
     (config.recipeVersion < 14 && config.pm !== 'npm') ||
@@ -217,6 +222,13 @@ async function verify() {
     const stack = JSON.parse(
       await readFile(new URL('./standalone.json', import.meta.url), 'utf8'),
     )
+    if (config.recipeVersion >= 16) {
+      assert.ok(
+        ['prisma', 'drizzle'].includes(config.orm),
+        'Unsupported PostgreSQL ORM',
+      )
+      delete stack.orm
+    }
     if (config.recipeVersion >= 14) {
       const tooling = JSON.parse(
         await readFile(new URL('./tooling.json', import.meta.url), 'utf8'),
@@ -257,7 +269,7 @@ async function verify() {
       )
   }
   async function finishSetup() {
-    if (handoff !== local || config.recipeVersion !== 15) return
+    if (handoff !== local || config.recipeVersion < 15) return
     assert.ok(
       typeof config.setupId === 'string' &&
         config.setupId.length > 0 &&
@@ -495,6 +507,7 @@ async function exercise(config, manifest) {
     }
     process.chdir('apps/api')
   }
+  const prisma = config.orm === 'prisma'
   const upstream = config.recipeVersion >= 2
   if (upstream) {
     const pkg = JSON.parse(await readFile('package.json', 'utf8'))
@@ -509,6 +522,7 @@ async function exercise(config, manifest) {
       'db:generate',
       'db:migrate',
     ]
+    if (prisma) required.push('db:check')
     if (config.auth === 'better-auth') required.push('auth:generate')
     for (const script of required)
       assert.ok(pkg.scripts?.[script], `Missing npm script: ${script}`)
@@ -525,6 +539,15 @@ async function exercise(config, manifest) {
         'Unexpected package workspaces in standalone preview',
       )
       const files = await readdir('.')
+      if (config.recipeVersion >= 16) {
+        const unwanted = prisma
+          ? /^(?:drizzle$|drizzle\.config\.)/
+          : /^(?:prisma$|prisma\.config\.)/
+        assert.ok(
+          !files.some((name) => unwanted.test(name)),
+          'Found unselected ORM files in the API',
+        )
+      }
       for (const name of [
         'client',
         'apps',
@@ -556,10 +579,21 @@ async function exercise(config, manifest) {
     const selected = [
       '@nestjs/platform-' +
         (config.recipeVersion >= 4 ? config.http : 'fastify'),
-      'drizzle-orm',
-      'drizzle-kit',
+      ...(prisma
+        ? ['prisma', '@prisma/client', '@prisma/adapter-pg']
+        : ['drizzle-orm', 'drizzle-kit']),
       'zod',
     ]
+    if (prisma) {
+      const versions = ['prisma', '@prisma/client', '@prisma/adapter-pg'].map(
+        (name) => dependencies[name],
+      )
+      assert.match(versions[0], /^7\.\d+\.\d+$/)
+      assert.ok(
+        versions.every((version) => version === versions[0]),
+        'Prisma packages must share a stable 7.x release',
+      )
+    }
     if (config.auth === 'better-auth') selected.push('better-auth', 'auth')
     for (const name of selected)
       assert.ok(dependencies[name], `Missing selected package: ${name}`)
@@ -643,11 +677,17 @@ async function exercise(config, manifest) {
     if (config.recipeVersion >= 3 && config.auth === 'better-auth') {
       const offline = 'postgresql://unused:unused@127.0.0.1:1/offline'
       await appendFile('.env', '\nDATABASE_URL=' + offline + '\n')
-      await regenerateAuthSchema('src/database/schema/auth.schema.ts', {
-        ...process.env,
-        DATABASE_URL: offline,
-        CI: 'true',
-      })
+      if (prisma) run(['run', 'db:generate'])
+      await regenerateAuthSchema(
+        prisma
+          ? 'src/database/schema/auth.prisma'
+          : 'src/database/schema/auth.schema.ts',
+        {
+          ...process.env,
+          DATABASE_URL: offline,
+          CI: 'true',
+        },
+      )
     }
   } else run(['run', 'build'])
 
@@ -740,12 +780,18 @@ async function exercise(config, manifest) {
       if (config.recipeVersion === 2 && config.auth === 'better-auth') {
         await regenerateAuthSchema('src/database/auth.schema.ts', runtime)
       }
-      const before = await migrationFiles('drizzle')
+      const migrations = prisma ? 'src/database/migrations' : 'drizzle'
+      const before = await migrationFiles(migrations)
+      if (prisma)
+        assert.ok(
+          before.some((file) => file.includes(path.sep + 'migration.sql:')),
+          'Missing committed Prisma SQL migration',
+        )
       run(['run', 'db:generate'], runtime)
       assert.deepEqual(
-        await migrationFiles('drizzle'),
+        await migrationFiles(migrations),
         before,
-        'Drizzle Kit generated migration changes',
+        'Database generation modified committed migrations',
       )
       if (config.recipeVersion >= 14) run(['run', 'format:check'], runtime)
       run(['run', 'lint'], runtime)
@@ -773,6 +819,7 @@ async function exercise(config, manifest) {
         )
     }
     run(['run', 'db:migrate'], runtime)
+    if (prisma) run(['run', 'db:check'], runtime)
     if (upstream) {
       run(['run', 'test'], runtime)
       run(['run', 'test:e2e'], runtime)
