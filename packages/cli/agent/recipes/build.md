@@ -26,11 +26,21 @@ export type Env = z.infer<typeof envSchema>
 
 For full-stack normalize the input inside the schema using z.preprocess so PORT comes from API_PORT ?? PORT before port validation, with a default of 3001. Keep API_PORT out of the parsed output. Add integration-specific fields to the same object only when selected.
 
-Register `ConfigModule.forRoot({ isGlobal: true, validationSchema: envSchema })` once in AppModule. Nest loads the optional API .env with injected process variables taking precedence. Read validated values from ConfigService<Env, true> with type inference, e.g. in main.ts:
+Register ConfigModule once in AppModule. Wrap the schema’s parsed result under the `env` key for Nest consumers:
 
 ```ts
-const config = app.get<ConfigService<Env, true>>(ConfigService)
-await app.listen(config.get('PORT', { infer: true }), '0.0.0.0')
+ConfigModule.forRoot({
+  isGlobal: true,
+  validationSchema: envSchema.transform((env) => ({ env })),
+})
+```
+
+Nest loads the optional API .env with injected process variables taking precedence. Retrieve the typed object once where it is needed, e.g. in main.ts:
+
+```ts
+const config = app.get<ConfigService<{ env: Env }, true>>(ConfigService)
+const env = config.get('env', { infer: true })
+await app.listen(env.PORT, '0.0.0.0')
 ```
 
 In src/config/env.cli.ts export `readCliEnv(): Env` for commands that run outside Nest. Inside this function load the optional .env from the API working directory using Node's loadEnvFile when the file exists, then return `envSchema.parse(process.env)`. Preserve injected variables and surface read or validation errors. Standalone tools import this helper directly.

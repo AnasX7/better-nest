@@ -10,13 +10,11 @@ In src/auth/auth.module.ts register the adapter in the local AuthModule's import
 BetterAuthModule.forRootAsync({
   imports: [DatabaseModule],
   inject: [Database, ConfigService],
-  useFactory: (database: Database, config: ConfigService<Env, true>) => {
-    const env: Env = {
-      PORT: config.get('PORT', { infer: true }),
-      DATABASE_URL: config.get('DATABASE_URL', { infer: true }),
-      BETTER_AUTH_URL: config.get('BETTER_AUTH_URL', { infer: true }),
-      BETTER_AUTH_SECRET: config.get('BETTER_AUTH_SECRET', { infer: true }),
-    }
+  useFactory: (
+    database: Database,
+    config: ConfigService<{ env: Env }, true>,
+  ) => {
+    const env = config.get('env', { infer: true })
     return { auth: createAuth(database.db, env) }
   },
 })

@@ -106,10 +106,20 @@ if (nestConfig) {
       const { readCliEnv } = await compiled('config/env.cli.js')
       const expected = parse(process.env)
       const cli = readCliEnv()
+      const namespaced = config.recipeVersion >= 13
+      const env = namespaced ? configService.getOrThrow('env') : undefined
+      if (namespaced) {
+        assert.deepEqual(
+          Object.keys(env).sort(),
+          Object.keys(expected).sort(),
+          'Nest env must contain exactly the schema output keys',
+        )
+      }
       checkEnv(expected)
       for (const key of Object.keys(expected)) {
         assert.ok(
-          configService.getOrThrow(key) === expected[key],
+          (namespaced ? env[key] : configService.getOrThrow(key)) ===
+            expected[key],
           'Nest configuration differs for ' + key,
         )
         assert.ok(

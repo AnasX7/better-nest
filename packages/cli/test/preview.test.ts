@@ -77,7 +77,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 12,
+    recipeVersion: 13,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -90,7 +90,12 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
   expect(plan).toContain('GET /me on AppController')
   expect(plan).toContain('src/auth/auth.service.ts')
   expect(plan).toContain('env: Env')
-  expect(plan).toContain('validationSchema: envSchema')
+  expect(plan).toContain(
+    'validationSchema: envSchema.transform((env) => ({ env }))',
+  )
+  expect(plan).toContain("const env = config.get('env', { infer: true })")
+  expect(plan).toContain('createAuth(database.db, env)')
+  expect(plan).not.toContain("config.get('BETTER_AUTH_SECRET'")
   expect(plan).toContain('inject: [Database, ConfigService]')
   expect(plan).toContain('readCliEnv()')
   expect(plan).not.toContain('@t3-oss/env-core')
