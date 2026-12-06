@@ -476,7 +476,7 @@ export async function preview(args: string[]) {
       : []),
     ...instructions,
     '## Confirmed tooling and add-ons',
-    'Run package scripts and installs with the confirmed package manager. Make lint run Oxlint and use the selected formatter in each app. Remove previous linter packages, scripts and configs. Exclude generated schemas, routes, migrations and build outputs from formatting so regeneration stays reproducible. Run format:check and lint before the production build.',
+    'Run package scripts and installs with the confirmed package manager. Make lint run Oxlint and use the selected formatter in each app. Remove previous linter packages, scripts and configs. Exclude generated schemas, routes, migrations and build outputs from formatting so regeneration stays reproducible. The final verifier runs format:check and lint before the production build.',
     ...Object.entries(tooling).map(([key, choice]) => {
       const { label, url, instruction } = choice.options[selected[key]]
       return instruction + (url ? ' [' + label + '](' + url + ')' : '')

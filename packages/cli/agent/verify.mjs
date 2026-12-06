@@ -626,11 +626,13 @@ async function exercise(config, manifest) {
 
   run(
     pm === 'npm'
-      ? ['ci', '--strict-peer-deps', '--engine-strict']
+      ? ['ci', '--prefer-offline', '--strict-peer-deps', '--engine-strict']
       : [
           'install',
           '--frozen-lockfile',
-          ...(pm === 'pnpm' ? ['--strict-peer-dependencies'] : []),
+          ...(pm === 'pnpm'
+            ? ['--prefer-offline', '--strict-peer-dependencies']
+            : []),
         ],
     process.env,
     'inherit',

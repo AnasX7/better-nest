@@ -1,6 +1,6 @@
 ## Better Auth sessions
 
-Check the installed adapter's package exports, peers and maintainer README at its release tag or published commit. Use that version's instructions for the selected HTTP adapter’s body parsing, cookies, trusted origins and guards. Use the official Better Auth skills and documentation MCP when available, with the maintainer documentation as fallback. Record the resolved version and source links for any compatibility decision.
+Check the installed adapter's package exports and peers. For adapter behavior already documented below for the exact release, reuse that decision. Consult the maintainer README at the release tag or published commit for other versions or a mismatch. Use that version's instructions for the selected HTTP adapter’s body parsing, cookies, trusted origins and guards. Use the official Better Auth skills and documentation MCP when available, with the maintainer documentation as fallback. Record the resolved version and source links for any compatibility decision.
 
 In src/auth/auth.ts define `createAuth(db, env: Env)`. Import Env as a type from src/config/env.validation.ts. Add BETTER_AUTH_URL (an HTTP or HTTPS URL) and BETTER_AUTH_SECRET (at least 32 characters) to envSchema in src/config/env.validation.ts. Pass the validated Env into the factory at both entry points. Configure email/password sign-up and sign-in at /api/auth. Use the same factory in src/auth/auth.cli.ts and at runtime.
 

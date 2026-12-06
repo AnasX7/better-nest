@@ -5,17 +5,17 @@
       "npm": {
         "label": "npm",
         "url": "https://docs.npmjs.com/cli/commands/npm-ci",
-        "instruction": "Use npm, one root package-lock.json, npm ci --engine-strict --strict-peer-deps, and npm ls --all."
+        "instruction": "Use npm with --engine-strict and --strict-peer-deps and one root package-lock.json. The final verifier runs npm ci and npm ls --all."
       },
       "pnpm": {
         "label": "pnpm",
         "url": "https://pnpm.io/workspaces",
-        "instruction": "Use pnpm, one root pnpm-lock.yaml, pnpm install --frozen-lockfile --strict-peer-dependencies and pnpm list --depth Infinity. In a monorepo use the generated pnpm-workspace.yaml and workspace filters. Run pnpm --recursive --include-workspace-root list --depth Infinity to inspect all dependency trees. Keep reviewed dependency build decisions in root pnpm-workspace.yaml, including for standalone apps. For pnpm 11 review allowBuilds entries and explicitly enable required tools such as esbuild and decline optional telemetry scripts. Confirm that a clean CI install succeeds."
+        "instruction": "Use pnpm with --strict-peer-dependencies and one root pnpm-lock.yaml. The final verifier runs the frozen install and dependency-tree checks. In a monorepo use the generated pnpm-workspace.yaml and workspace filters. Keep reviewed dependency build decisions in root pnpm-workspace.yaml, including for standalone apps. For pnpm 11 review allowBuilds entries and explicitly enable required tools such as esbuild and decline optional telemetry scripts."
       },
       "bun": {
         "label": "Bun",
         "url": "https://bun.sh/docs/pm/workspaces",
-        "instruction": "Use Bun, one root bun.lock, bun install --frozen-lockfile and bun pm ls --all. Review Bun install peer warnings, published engines and required dependency build scripts. Keep the Nest server running on Node."
+        "instruction": "Use Bun and one root bun.lock. The final verifier runs bun install --frozen-lockfile and bun pm ls --all. Review Bun install peer warnings, published engines and required dependency build scripts. Keep the Nest server running on Node."
       }
     },
     "default": "npm"
