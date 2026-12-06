@@ -6,20 +6,6 @@ In src/auth/auth.ts define `createAuth(db, env: Env)`. Import Env as a type from
 
 In src/auth/auth.module.ts register the adapter in the local AuthModule's imports. AppModule imports this local module.
 
-```ts
-BetterAuthModule.forRootAsync({
-  imports: [DatabaseModule],
-  inject: [Database, ConfigService],
-  useFactory: (
-    database: Database,
-    config: ConfigService<{ env: Env }, true>,
-  ) => {
-    const env = config.get('env', { infer: true })
-    return { auth: createAuth(database.db, env) }
-  },
-})
-```
-
 In src/auth/auth.service.ts expose an injectable, fully typed AuthService. With the adapter's generic AuthService, specialize it once in the local feature:
 
 ```ts

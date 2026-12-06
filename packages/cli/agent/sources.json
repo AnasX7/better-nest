@@ -68,6 +68,8 @@
   },
   "postgres-prisma": {
     "Prisma ORM 7": "https://www.prisma.io/docs/orm/v7",
+    "Multi-file Prisma schema layout": "https://www.prisma.io/docs/orm/v7/prisma-schema/overview/location",
+    "NestJS Prisma service": "https://docs.nestjs.com/recipes/prisma",
     "Prisma CLI v7": "https://www.prisma.io/docs/cli/v7",
     "Official skills": "https://github.com/prisma/skills",
     "Prisma MCP": "https://www.prisma.io/docs/ai/tools/mcp-server"

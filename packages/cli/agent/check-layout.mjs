@@ -19,6 +19,7 @@ const config = JSON.parse(
 )
 const withAuth = config.auth === 'better-auth'
 const prisma = config.orm === 'prisma'
+const rootPrisma = prisma && config.recipeVersion >= 17
 const authSchema = prisma
   ? 'database/schema/auth.prisma'
   : 'database/schema/auth.schema.ts'
@@ -34,8 +35,12 @@ const required = [
     ? ['config/env.validation.ts', 'config/env.cli.ts']
     : ['config/env.ts']),
   'database/database.module.ts',
-  'database/database.ts',
-  prisma ? 'database/schema/schema.prisma' : 'database/schema/index.ts',
+  ...(rootPrisma
+    ? ['database/prisma.service.ts', 'database/generated/client.ts']
+    : [
+        'database/database.ts',
+        prisma ? 'database/schema/schema.prisma' : 'database/schema/index.ts',
+      ]),
   'health/health.module.ts',
   'health/health.controller.ts',
 ]
@@ -45,19 +50,51 @@ if (withAuth)
     'auth/auth.module.ts',
     'auth/auth.ts',
     'auth/auth.cli.ts',
-    authSchema,
+    ...(rootPrisma ? [] : [authSchema]),
   )
 else
   assert.ok(
     !source.includes('auth') && !source.includes(authSchema),
     'Unexpected auth feature or schema in an auth-free project',
   )
+if (rootPrisma) {
+  await readFile('prisma7.config.ts', 'utf8')
+  const files = (await readdir('prisma', { recursive: true })).map((file) =>
+    file.split(path.sep).join('/'),
+  )
+  assert.ok(files.includes('schema.prisma'), 'Missing prisma/schema.prisma')
+  assert.ok(
+    files.includes('migrations/migration_lock.toml'),
+    'Missing Prisma migration history',
+  )
+  assert.equal(
+    files.includes('models/auth.prisma'),
+    withAuth,
+    'Prisma auth models must match the auth choice',
+  )
+  for (const file of files.filter(
+    (file) => file.endsWith('.prisma') && file !== 'schema.prisma',
+  ))
+    assert.ok(
+      file.startsWith('models/'),
+      'Move prisma/' + file + ' into prisma/models/',
+    )
+  for (const old of [
+    'database/database.ts',
+    'database/migrations',
+    'database/schema',
+  ])
+    assert.ok(
+      !source.includes(old),
+      'Unexpected legacy Prisma layout: src/' + old,
+    )
+}
 if (withAuth && config.recipeVersion >= 7) required.push('auth/auth.service.ts')
 if (config.recipeVersion >= 16) {
   for (const file of source) {
     if (file.endsWith('.prisma'))
       assert.ok(
-        prisma && file.startsWith('database/schema/'),
+        prisma && !rootPrisma && file.startsWith('database/schema/'),
         'Unexpected Prisma schema: src/' + file,
       )
     if (prisma && file.startsWith('database/schema/') && file.endsWith('.ts'))
@@ -114,6 +151,21 @@ if (nestConfig) {
     imports: [AppModule],
   }).compile()
   try {
+    if (rootPrisma) {
+      const { PrismaService } = await compiled('database/prisma.service.js')
+      const { DatabaseModule } = await compiled('database/database.module.js')
+      assert.ok(
+        (
+          Reflect.getMetadata(MODULE_METADATA.EXPORTS, DatabaseModule) ?? []
+        ).includes(PrismaService),
+        'DatabaseModule must export PrismaService',
+      )
+      assert.equal(
+        typeof fixture.get(PrismaService).$queryRaw,
+        'function',
+        'PrismaService must expose the Prisma client',
+      )
+    }
     if (config.recipeVersion >= 14) {
       const { ApplicationConfig } = projectRequire('@nestjs/core')
       const { ValidationPipe, StandardSchemaValidationPipe } =

@@ -84,7 +84,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 16,
+    recipeVersion: 17,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -145,6 +145,12 @@ it.each([
   expect(config).toMatchObject({ orm: 'prisma', db: 'postgres', http, auth })
   const guide = await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
   expect(guide).toContain('prisma migrate deploy')
+  expect(guide).toContain('prisma/schema.prisma')
+  expect(guide).toContain('prisma/migrations')
+  expect(guide).toContain('src/database/prisma.service.ts')
+  expect(guide).toContain('../src/database/generated')
+  expect(guide).not.toMatch(/src\/database\/schema|createAuth\(database\.db/)
+  expect(guide.includes('createAuth(prisma, env)')).toBe(auth === 'better-auth')
   expect(guide.includes('Better Auth on native Node HTTP')).toBe(
     http === 'node' && auth === 'better-auth',
   )
@@ -152,7 +158,7 @@ it.each([
   expect(guide.includes('better-auth/adapters/prisma')).toBe(
     auth === 'better-auth',
   )
-  expect(guide.includes('src/database/schema/auth.prisma')).toBe(
+  expect(guide.includes('prisma/models/auth.prisma')).toBe(
     auth === 'better-auth',
   )
   await writeFile(path.join(project, 'package-lock.json'), '{}')

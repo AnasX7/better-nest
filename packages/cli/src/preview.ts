@@ -427,7 +427,7 @@ export async function preview(args: string[]) {
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 16,
+    recipeVersion: 17,
     setupId: randomUUID(),
     projectName,
     ...stack,
@@ -604,7 +604,7 @@ export async function resume(args: string[]) {
     (saved.recipeVersion >= 16 &&
       !ormOptions.some((o) => o.value === saved.orm)) ||
     saved.projectName !== projectName ||
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(
       saved.recipeVersion,
     ) ||
     (saved.recipeVersion >= 10 &&

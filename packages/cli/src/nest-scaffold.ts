@@ -296,11 +296,15 @@ export async function scaffoldNest(
       manifest.scripts.format = formatter + ' --write ' + sources
       manifest.scripts['format:check'] = formatter + ' --check ' + sources
       const generated =
-        dir === api && sessions
-          ? 'src/database/schema/auth.schema.ts'
-          : dir !== api && start
-            ? 'src/routeTree.gen.ts'
-            : undefined
+        dir === api &&
+        settings.orm === 'prisma' &&
+        (settings.recipeVersion ?? 0) >= 17
+          ? 'src/database/generated/**'
+          : dir === api && sessions
+            ? 'src/database/schema/auth.schema.ts'
+            : dir !== api && start
+              ? 'src/routeTree.gen.ts'
+              : undefined
       if (generated) {
         if (formatter === 'oxfmt')
           await writeFile(

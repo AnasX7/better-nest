@@ -209,7 +209,7 @@ async function verify() {
         )
   }
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16].includes(
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17].includes(
       config.recipeVersion,
     ) ||
     (config.recipeVersion < 14 && config.pm !== 'npm') ||
@@ -508,6 +508,7 @@ async function exercise(config, manifest) {
     process.chdir('apps/api')
   }
   const prisma = config.orm === 'prisma'
+  const rootPrisma = prisma && config.recipeVersion >= 17
   const upstream = config.recipeVersion >= 2
   if (upstream) {
     const pkg = JSON.parse(await readFile('package.json', 'utf8'))
@@ -542,7 +543,7 @@ async function exercise(config, manifest) {
       if (config.recipeVersion >= 16) {
         const unwanted = prisma
           ? /^(?:drizzle$|drizzle\.config\.)/
-          : /^(?:prisma$|prisma\.config\.)/
+          : /^(?:prisma$|prisma7?\.config\.)/
         assert.ok(
           !files.some((name) => unwanted.test(name)),
           'Found unselected ORM files in the API',
@@ -679,9 +680,11 @@ async function exercise(config, manifest) {
       await appendFile('.env', '\nDATABASE_URL=' + offline + '\n')
       if (prisma) run(['run', 'db:generate'])
       await regenerateAuthSchema(
-        prisma
-          ? 'src/database/schema/auth.prisma'
-          : 'src/database/schema/auth.schema.ts',
+        rootPrisma
+          ? 'prisma/models/auth.prisma'
+          : prisma
+            ? 'src/database/schema/auth.prisma'
+            : 'src/database/schema/auth.schema.ts',
         {
           ...process.env,
           DATABASE_URL: offline,
@@ -780,7 +783,11 @@ async function exercise(config, manifest) {
       if (config.recipeVersion === 2 && config.auth === 'better-auth') {
         await regenerateAuthSchema('src/database/auth.schema.ts', runtime)
       }
-      const migrations = prisma ? 'src/database/migrations' : 'drizzle'
+      const migrations = rootPrisma
+        ? 'prisma/migrations'
+        : prisma
+          ? 'src/database/migrations'
+          : 'drizzle'
       const before = await migrationFiles(migrations)
       if (prisma)
         assert.ok(
