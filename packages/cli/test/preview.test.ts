@@ -84,7 +84,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 17,
+    recipeVersion: 18,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -534,6 +534,8 @@ it.each(['express', 'fastify', 'node'])(
         path.join(root, auth, '.better-nest', 'BUILD.md'),
         'utf8',
       )
+      expect(guide).toContain('`async function bootstrap()`')
+      expect(guide).toContain('`await bootstrap()`')
       for (const adapter of ['express', 'fastify', 'node'])
         expect(guide.includes('http/performance#' + adapter + '-adapter')).toBe(
           http === adapter,

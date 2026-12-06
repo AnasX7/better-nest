@@ -4,7 +4,7 @@ Better Nest ran the stable Nest CLI with its standard ESM starter, tests and off
 
 Use the choices saved beside BUILD.md throughout the build. Remove starter dependencies for HTTP adapters you replaced. Keep only the selected workspace layout, lockfile, integration packages, settings and routes. Local Docker instructions for the database are independent of application add-ons.
 
-Keep src/main.ts for HTTP bootstrap and src/app.module.ts for feature composition. Keep the public GET / example in src/app.controller.ts. Group health behavior and tests in src/health/health.module.ts, health.controller.ts and health.controller.spec.ts. Generate new Nest modules and controllers with the installed Nest CLI schematics where applicable and adapt them to the project.
+In src/main.ts preserve the ESM starter’s named `async function bootstrap()` for every HTTP adapter. Create the Nest application with the selected adapter inside that function, apply the selected startup options there, and await app.listen there. End the file with a single `await bootstrap()` call. Keep src/app.module.ts for feature composition. Keep the public GET / example in src/app.controller.ts. Group health behavior and tests in src/health/health.module.ts, health.controller.ts and health.controller.spec.ts. Generate new Nest modules and controllers with the installed Nest CLI schematics where applicable and adapt them to the project.
 
 Install `@nestjs/config` and `zod` as direct API runtime dependencies. Confirm the locked ConfigModule accepts a Standard Schema in validationSchema. In src/config/env.validation.ts export one Zod schema named envSchema and infer the output type with `export type Env = z.infer<typeof envSchema>`. Validate only the selected keys and strip unrelated variables. The schema must be safe to import without reading files or process.env.
 
@@ -35,7 +35,7 @@ ConfigModule.forRoot({
 })
 ```
 
-Nest loads the optional API .env with injected process variables taking precedence. Retrieve the typed object once where it is needed, e.g. in main.ts:
+Nest loads the optional API .env with injected process variables taking precedence. Inside bootstrap(), after NestFactory.create and any selected HTTP setup, read the validated port and start listening:
 
 ```ts
 const config = app.get<ConfigService<{ env: Env }, true>>(ConfigService)

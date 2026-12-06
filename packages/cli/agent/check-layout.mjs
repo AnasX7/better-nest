@@ -17,6 +17,37 @@ const config = JSON.parse(
     'utf8',
   ),
 )
+if (config.recipeVersion >= 18) {
+  const ts = projectRequire('typescript')
+  const main = ts.createSourceFile(
+    'src/main.ts',
+    await readFile('src/main.ts', 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+  )
+  const bootstrap = main.statements.find(
+    (node) => ts.isFunctionDeclaration(node) && node.name?.text === 'bootstrap',
+  )
+  assert.ok(
+    bootstrap?.body &&
+      bootstrap.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword),
+    'Define async function bootstrap() in src/main.ts',
+  )
+  const last = main.statements.at(-1)
+  const call =
+    last &&
+    ts.isExpressionStatement(last) &&
+    ts.isAwaitExpression(last.expression)
+      ? last.expression.expression
+      : undefined
+  assert.ok(
+    call &&
+      ts.isCallExpression(call) &&
+      ts.isIdentifier(call.expression) &&
+      call.expression.text === 'bootstrap',
+    'End src/main.ts with await bootstrap()',
+  )
+}
 const withAuth = config.auth === 'better-auth'
 const prisma = config.orm === 'prisma'
 const rootPrisma = prisma && config.recipeVersion >= 17
