@@ -274,8 +274,27 @@ export async function scaffoldNest(
         dir === api && manifest.scripts.lint?.startsWith('oxlint')
           ? manifest.scripts.lint
           : 'oxlint src'
-      manifest.scripts.format = formatter + ' --write src'
-      manifest.scripts['format:check'] = formatter + ' --check src'
+      const sources = dir === api ? 'src test' : 'src'
+      manifest.scripts.format = formatter + ' --write ' + sources
+      manifest.scripts['format:check'] = formatter + ' --check ' + sources
+      const generated =
+        dir === api && sessions
+          ? 'src/database/schema/auth.schema.ts'
+          : dir !== api && start
+            ? 'src/routeTree.gen.ts'
+            : undefined
+      if (generated) {
+        if (formatter === 'oxfmt')
+          await writeFile(
+            path.join(dir, '.oxfmtrc.json'),
+            JSON.stringify({ ignorePatterns: [generated] }, null, 2) + '\n',
+          )
+        else
+          await appendFile(
+            path.join(dir, '.prettierignore'),
+            '\n' + generated + '\n',
+          )
+      }
       await writeFile(file, JSON.stringify(manifest, null, 2) + '\n')
     }
   }

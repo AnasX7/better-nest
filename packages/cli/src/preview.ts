@@ -25,6 +25,7 @@ import {
 import { scaffoldNest, type ScaffoldSettings } from './nest-scaffold'
 import { checkInterruptedOwner, withScaffoldOwner } from './scaffold-owner'
 
+import { lockfileFor } from '../agent/package-manager.mjs'
 import { httpOptions } from './http-adapters'
 
 const assets = path.resolve(__dirname, '../agent')
@@ -448,6 +449,10 @@ export async function preview(args: string[]) {
       path.join(preparing, 'check-workspace.mjs'),
     )
     await copyFile(
+      path.join(assets, 'package-manager.mjs'),
+      path.join(preparing, 'package-manager.mjs'),
+    )
+    await copyFile(
       path.join(assets, 'tooling.json'),
       path.join(preparing, 'tooling.json'),
     )
@@ -475,14 +480,7 @@ export async function preview(args: string[]) {
     await rm(published ? handoff : preparing, { recursive: true, force: true })
     throw error
   }
-  return continueBuild(
-    target,
-    handoff,
-    !handoffOnly,
-    auth,
-    options.install,
-    config.recipeVersion,
-  )
+  return continueBuild(target, handoff, !handoffOnly, config)
 }
 
 export async function resume(args: string[]) {
@@ -561,24 +559,19 @@ export async function resume(args: string[]) {
     (Boolean(options.agent) || !saved.handoffOnly)
   await relocateGuide(handoff, projectName)
   if (saved.agent && !pkg) await recoverScaffold(handoff, target, saved)
-  return continueBuild(
-    target,
-    handoff,
-    launch,
-    saved.auth,
-    saved.install,
-    saved.recipeVersion,
-    true,
-  )
+  return continueBuild(target, handoff, launch, saved, true)
 }
 
 async function continueBuild(
   target: string,
   handoff: string,
   launchCodex: boolean,
-  auth: string,
-  install: boolean,
-  recipeVersion: number,
+  {
+    auth,
+    install,
+    recipeVersion,
+    pm = 'npm',
+  }: { auth: string; install: boolean; recipeVersion: number; pm?: string },
   resuming = false,
 ) {
   const prompt = [
@@ -606,7 +599,7 @@ async function continueBuild(
         `Codex did not finish. From the parent directory, run bn resume ${path.basename(target)} to continue with the saved choices.`,
       )
     if (install) return runVerifier(target)
-    await readFile(path.join(target, 'package-lock.json'))
+    await lstat(path.join(target, lockfileFor(pm)))
     console.log('Dependencies and runtime checks are pending (--no-install).')
   }
 }

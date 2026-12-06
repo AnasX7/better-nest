@@ -185,6 +185,19 @@ fs.writeFileSync(path.join(__dirname, process.argv[2] + '.json'), JSON.stringify
   }
 }
 
+export function checkToolingFiles(files, directory, formatter) {
+  const unwanted =
+    formatter === 'oxfmt'
+      ? /^(?:\.prettier(?:rc|ignore)|prettier\.config)/
+      : /^(?:\.oxfmt|oxfmt\.config)/
+  for (const file of files)
+    assert.ok(
+      !/^(?:eslint\.config|\.eslint(?:rc|ignore))/.test(file) &&
+        !unwanted.test(file),
+      'Unselected tooling configuration in ' + directory + '/' + file,
+    )
+}
+
 export async function checkTooling(root, config, lockfile) {
   const pm = config.pm
   const fullstack = config.arch === 'monorepo'
@@ -206,17 +219,6 @@ export async function checkTooling(root, config, lockfile) {
       pkg.devDependencies?.oxlint && /\boxlint\b/.test(pkg.scripts?.lint),
       'Missing Oxlint in ' + dir,
     )
-    const files = await readdir(path.join(root, dir))
-    const unwanted =
-      config.formatter === 'oxfmt'
-        ? /^(?:\.prettier(?:rc|ignore)|prettier\.config)/
-        : /^(?:\.oxfmt|oxfmt\.config)/
-    for (const file of files)
-      assert.ok(
-        !/^(?:eslint\.config|\.eslint(?:rc|ignore))/.test(file) &&
-          !unwanted.test(file),
-        'Unselected tooling configuration in ' + dir + '/' + file,
-      )
     const fmt = config.formatter
     assert.ok(
       pkg.devDependencies?.[fmt] &&

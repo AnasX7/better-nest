@@ -1,9 +1,11 @@
 // Run from a generated project. All database writes go to a fresh local test container.
 import assert from 'node:assert/strict'
+import { lockfileFor, apiScript, frozenInstall } from './package-manager.mjs'
 import {
   runManager,
   checkPackage,
   checkTooling,
+  checkToolingFiles,
   checkEnvironmentExample,
   checkTaskEnvironment,
 } from './check-workspace.mjs'
@@ -264,7 +266,10 @@ async function verify() {
             ]
           : [['api', '.']]
       for (const [scope, directory] of scopes) {
-        for (const name of await readdir(directory)) {
+        const files = await readdir(directory)
+        if (config.recipeVersion >= 14)
+          checkToolingFiles(files, directory, config.formatter)
+        for (const name of files) {
           if (!/^\.env(?:\.[\w-]+)*\.(?:example|sample)$/.test(name)) continue
           const file = path.posix.join(directory, name)
           const settings = parseEnv(await readFile(file, 'utf8'))
@@ -332,27 +337,16 @@ async function exercise(config, manifest) {
   const root = process.cwd()
   const pm = config.pm
   const run = runManager.bind(null, pm)
-  const lockfile = {
-    npm: 'package-lock.json',
-    pnpm: 'pnpm-lock.yaml',
-    bun: 'bun.lock',
-  }[pm]
+  const lockfile = lockfileFor(pm)
   const fullstack = config.arch === 'monorepo' && config.recipeVersion >= 5
   if (config.recipeVersion >= 6) {
     const doc = await readFile('README.md', 'utf8')
-    const apiScript = (name) => {
-      if (!fullstack) return pm + ' run ' + name
-      if (pm === 'npm') return 'npm run ' + name + ' --workspace @app/api'
-      return pm === 'bun'
-        ? 'bun run --filter @app/api ' + name
-        : 'pnpm --filter @app/api run ' + name
-    }
     for (const item of [
-      pm === 'npm' ? 'npm ci' : pm + ' install --frozen-lockfile',
+      frozenInstall(pm),
       'DATABASE_URL',
       'PostgreSQL',
-      apiScript('env:init'),
-      apiScript('db:migrate'),
+      apiScript(pm, fullstack, 'env:init'),
+      apiScript(pm, fullstack, 'db:migrate'),
       pm + (fullstack ? ' run dev' : ' run start:dev'),
       fullstack ? 'apps/api/.env' : '.env',
       ...(config.auth === 'better-auth'
@@ -575,7 +569,12 @@ async function exercise(config, manifest) {
     pm === 'bun'
       ? ['pm', 'ls', '--all']
       : pm === 'pnpm'
-        ? ['list', '--depth', 'Infinity']
+        ? [
+            ...(fullstack ? ['--recursive', '--include-workspace-root'] : []),
+            'list',
+            '--depth',
+            'Infinity',
+          ]
         : ['ls', '--all'],
     process.env,
     ['ignore', 'ignore', 'inherit'],
@@ -812,7 +811,12 @@ async function exercise(config, manifest) {
         ).status
       assert.equal(await getStatus('/'), 200, 'public GET /')
       if (config.recipeVersion >= 14) {
-        assert.equal(await getStatus('/?name=test'), 200)
+        assert.equal(await getStatus('/?name=' + 'x'.repeat(80)), 200)
+        assert.equal(
+          await getStatus('/?name='),
+          400,
+          'Request validation must reject an empty name',
+        )
         assert.equal(
           await getStatus('/?name=' + 'x'.repeat(81)),
           400,

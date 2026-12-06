@@ -814,6 +814,12 @@ it('checks the delivered full-stack workspaces for Git, dependency and environme
       cwd: project,
       encoding: 'utf8',
     }).stderr
+  const staleFormatter = path.join(project, '.prettierrc')
+  await writeFile(staleFormatter, '{}')
+  expect(verify()).toContain(
+    'Unselected tooling configuration in ./.prettierrc',
+  )
+  await rm(staleFormatter)
   const nested = path.join(project, 'apps/web/.git')
   await mkdir(nested)
   expect(verify()).toContain('apps/web/.git')
@@ -1006,8 +1012,54 @@ it('carries full-stack tooling and API add-ons into the handoff and quickstart',
   expect(await readdir(path.join(root, 'custom/apps/web'))).not.toContain(
     'pnpm-workspace.yaml',
   )
+  const api = JSON.parse(await read('custom/apps/api/package.json'))
+  expect(api.scripts['format:check']).toBe('prettier --check src test')
   const plan = await read('.better-nest-custom/BUILD.md')
   expect(plan).toContain('src/common/openapi/')
   expect(plan).toContain('ValidationPipe')
   expect(plan).not.toContain('StandardSchemaValidationPipe')
 })
+
+it.each([
+  ['pnpm', 'pnpm-lock.yaml'],
+  ['bun', 'bun.lock'],
+])(
+  'completes and resumes --no-install using the %s lockfile',
+  async (pm, lockfile) => {
+    const dir = await workspace()
+    await writeFile(
+      path.join(dir, 'test-tools', 'codex'),
+      "#!/usr/bin/env node\nrequire('node:fs').writeFileSync(" +
+        JSON.stringify(lockfile) +
+        ",'')",
+      { mode: 0o755 },
+    )
+    const result = run(
+      dir,
+      'demo',
+      '--agent',
+      'codex',
+      '--no-install',
+      '--pm',
+      pm,
+      '--yes',
+    )
+    expect(result.status, result.stderr).toBe(0)
+    const resume = spawnSync(
+      'bun',
+      [cli, 'resume', 'demo', '--agent', 'codex'],
+      {
+        cwd: dir,
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          CODEX_THREAD_ID: '',
+          PATH:
+            path.join(dir, 'test-tools') + path.delimiter + process.env.PATH,
+        },
+      },
+    )
+    expect(resume.status, resume.stderr).toBe(0)
+    expect(resume.stdout).toContain('pending (--no-install)')
+  },
+)

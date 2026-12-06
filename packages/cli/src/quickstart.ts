@@ -1,3 +1,5 @@
+import { apiScript, frozenInstall } from '../agent/package-manager.mjs'
+
 /** Root commands are shared with the selected recipes and checked by bn verify. */
 export function quickstart(
   name: string,
@@ -7,13 +9,7 @@ export function quickstart(
   pm = 'npm',
 ) {
   const env = fullstack ? 'apps/api/.env' : '.env'
-  const apiScript = (script: string) => {
-    if (!fullstack) return pm + ' run ' + script
-    if (pm === 'npm') return 'npm run ' + script + ' --workspace @app/api'
-    if (pm === 'bun') return 'bun run --filter @app/api ' + script
-    return 'pnpm --filter @app/api run ' + script
-  }
-  const install = pm === 'npm' ? 'npm ci' : pm + ' install --frozen-lockfile'
+  const install = frozenInstall(pm)
   const dev = pm + (fullstack ? ' run dev' : ' run start:dev')
 
   return (
@@ -30,7 +26,11 @@ export function quickstart(
       'From the repository root, use a Node.js version supported by the installed frameworks and ' +
         pm +
         '. Install the locked dependencies and initialize your local settings.',
-      '```sh\n' + install + '\n' + apiScript('env:init') + '\n```',
+      '```sh\n' +
+        install +
+        '\n' +
+        apiScript(pm, fullstack, 'env:init') +
+        '\n```',
       'Set DATABASE_URL in `' +
         env +
         '` to your PostgreSQL connection URL. For a local development database, run the command below and use `postgresql://postgres:local_dev@127.0.0.1:5432/app`. Wait for pg_isready to report that PostgreSQL is accepting connections.',
@@ -50,7 +50,7 @@ export function quickstart(
           ]
         : []),
       'Apply the committed migrations and start development mode.',
-      '```sh\n' + apiScript('db:migrate') + '\n' + dev + '\n```',
+      '```sh\n' + apiScript(pm, fullstack, 'db:migrate') + '\n' + dev + '\n```',
       fullstack
         ? 'Open http://localhost:3000 for the web app. Check API readiness at http://localhost:3001/health.'
         : 'Check API readiness at http://localhost:3000/health.',
