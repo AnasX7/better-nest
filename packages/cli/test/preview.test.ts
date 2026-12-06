@@ -4,6 +4,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  rename,
   rm,
   writeFile,
 } from 'node:fs/promises'
@@ -155,6 +156,30 @@ it('omits auth resources for an API without auth and preserves the first handoff
   expect(run(root, 'demo', '--yes').status).toBe(1)
   expect(await readFile(path.join(dir, 'BUILD.md'), 'utf8')).toBe(plan)
   expect(await readdir(dir)).toContain('verify.mjs')
+})
+
+it('explains how to start fresh when only the old handoff remains', async () => {
+  const root = await workspace()
+  expect(run(root, 'demo', '--yes', '--auth', 'none').status).toBe(0)
+  await rm(path.join(root, 'demo'), { recursive: true })
+  const original = path.join(root, '.better-nest-demo')
+  const retry = run(root, 'demo', '--yes')
+  expect(retry.status).toBe(1)
+  expect(retry.stderr).toContain('For a fresh project with the same name')
+  expect(retry.stderr).toContain(original)
+  await rename(original, path.join(root, 'saved-handoff'))
+  const fresh = run(root, 'demo', '--yes', '--auth', 'better-auth')
+  expect(fresh.status, fresh.stderr).toBe(0)
+  for (const [dir, auth] of [
+    ['saved-handoff', 'none'],
+    ['.better-nest-demo', 'better-auth'],
+  ]) {
+    expect(
+      JSON.parse(
+        await readFile(path.join(root, dir, 'better-nest.json'), 'utf8'),
+      ).auth,
+    ).toBe(auth)
+  }
 })
 
 it('launches Codex in the target with the selected documentation MCP and handoff', async () => {

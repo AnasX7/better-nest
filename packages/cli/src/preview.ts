@@ -82,6 +82,10 @@ function projectLocation(name: string) {
   return `Project directory relative to this guide: ../${name}`
 }
 
+function freshPreviewHint(handoff: string, projectName: string) {
+  return `For a fresh project with the same name, move the saved handoff at ${handoff} to a backup location and run bn preview ${projectName} again.`
+}
+
 function verifyInstructions(name: string) {
   return `From the project root run \`bn verify\` or \`node ../.better-nest-${name}/verify.mjs\`.`
 }
@@ -151,7 +155,10 @@ async function recoverScaffold(
         entry.isDirectory() && /^nest-[a-zA-Z0-9]{6}$/.test(entry.name),
     )
   if (!previous)
-    throw new Error('No interrupted scaffold was found in the saved handoff.')
+    throw new Error(
+      'No interrupted scaffold was found in the saved handoff. ' +
+        freshPreviewHint(handoff, saved.projectName),
+    )
   if (stage) await checkInterruptedOwner(stage.name)
   await withScaffoldOwner(async (name) => {
     const staging = path.join(handoff, name)
@@ -414,7 +421,7 @@ export async function preview(args: string[]) {
 
   const occupied = () =>
     new Error(
-      `A handoff already exists at ${handoff}. Run bn resume ${projectName} to continue.`,
+      `A handoff already exists at ${handoff}. To continue an existing project or interrupted scaffold, run bn resume ${projectName}. ${freshPreviewHint(handoff, projectName)}`,
     )
   if (await statIfPresent(handoff)) throw occupied()
   if (!(await emptyTarget(target)))
