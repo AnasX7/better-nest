@@ -193,7 +193,7 @@ async function verify() {
         )
   }
   if (
-    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10].includes(config.recipeVersion) ||
+    ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].includes(config.recipeVersion) ||
     config.pm !== 'npm' ||
     config.db !== 'postgres' ||
     !['better-auth', 'none'].includes(config.auth)
@@ -480,6 +480,11 @@ async function exercise(config, manifest) {
       assert.ok(
         pkg.dependencies?.['@t3-oss/env-core'],
         'Missing runtime dependency: @t3-oss/env-core',
+      )
+    if (config.recipeVersion >= 11)
+      assert.ok(
+        pkg.dependencies?.['@nestjs/config'],
+        'Missing runtime dependency: @nestjs/config',
       )
     const selected = [
       '@nestjs/platform-' +

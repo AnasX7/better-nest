@@ -3,6 +3,7 @@
     "Nest CLI and official agent skills": "https://docs.nestjs.com/first-steps",
     "Nest CLI options": "https://docs.nestjs.com/cli/usages",
     "Nest testing": "https://docs.nestjs.com/fundamentals/testing",
+    "Nest named configuration": "https://docs.nestjs.com/techniques/configuration#configuration-namespaces",
     "T3 Env Core": "https://env.t3.gg/docs/core",
     "Zod": "https://zod.dev",
     "Zod documentation MCP": "https://mcp.inkeep.com/zod/mcp"

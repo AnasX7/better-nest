@@ -21,10 +21,13 @@ const withAuth = config.auth === 'better-auth'
 const source = (await readdir('src', { recursive: true })).map((file) =>
   file.split(path.sep).join('/'),
 )
+const namedConfig = config.recipeVersion >= 11
 const required = [
   'app.module.ts',
   'app.controller.ts',
-  'config/env.ts',
+  ...(namedConfig
+    ? ['config/env.validation.ts', 'config/env.config.ts', 'config/env.cli.ts']
+    : ['config/env.ts']),
   'database/database.module.ts',
   'database/database.ts',
   'database/schema/index.ts',
@@ -62,8 +65,7 @@ const entry = outputs.find((file) => path.basename(file) === 'app.module.js')
 assert.ok(entry, 'Could not find the compiled Nest AppModule')
 const compiled = (file) =>
   import(pathToFileURL(path.resolve('dist', path.dirname(entry), file)).href)
-if (config.recipeVersion >= 8) {
-  const { env } = await compiled('config/env.js')
+function checkEnv(env) {
   assert.ok(
     env && Number.isInteger(env.PORT),
     'Export the validated env with a numeric PORT',
@@ -80,7 +82,31 @@ if (config.recipeVersion >= 8) {
       'The validated env must match the authentication choice for ' + key,
     )
 }
+
 const { AppModule } = await compiled('app.module.js')
+if (namedConfig) {
+  const { validateEnv } = await compiled('config/env.validation.js')
+  const { envConfig } = await compiled('config/env.config.js')
+  const { Test } = projectRequire('@nestjs/testing')
+  const fullstack = config.arch === 'monorepo'
+  const raw = { ...process.env, API_PORT: '4312', PORT: '4311' }
+  assert.equal(validateEnv(raw).PORT, fullstack ? 4312 : 4311)
+  delete raw.API_PORT
+  delete raw.PORT
+  assert.equal(validateEnv(raw).PORT, fullstack ? 3001 : 3000)
+  const fixture = await Test.createTestingModule({
+    imports: [AppModule],
+  }).compile()
+  try {
+    const env = fixture.get(envConfig.KEY)
+    checkEnv(env)
+    assert.equal(env.PORT, validateEnv(process.env).PORT)
+  } finally {
+    await fixture.close()
+  }
+} else if (config.recipeVersion >= 8) {
+  checkEnv((await compiled('config/env.js')).env)
+}
 const { AppController } = await compiled('app.controller.js')
 const { HealthModule } = await compiled('health/health.module.js')
 const imports = Reflect.getMetadata(MODULE_METADATA.IMPORTS, AppModule) ?? []
@@ -129,7 +155,7 @@ if (withAuth) {
     // Resolve the service across a Nest module boundary, as a consumer would.
     const consumer = Symbol('auth-consumer')
     const fixture = await Test.createTestingModule({
-      imports: [AuthModule],
+      imports: namedConfig ? [AppModule, AuthModule] : [AuthModule],
       providers: [
         {
           provide: consumer,

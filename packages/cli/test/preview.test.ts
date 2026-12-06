@@ -77,7 +77,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 10,
+    recipeVersion: 11,
     projectName: 'demo',
     arch: 'standalone',
     http: 'fastify',
@@ -89,7 +89,10 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
   const plan = await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
   expect(plan).toContain('GET /me on AppController')
   expect(plan).toContain('src/auth/auth.service.ts')
-  expect(plan).toContain('env: AuthEnv')
+  expect(plan).toContain('env: Env')
+  expect(plan).toContain('load: [envConfig]')
+  expect(plan).toContain('inject: [Database, envConfig.KEY]')
+  expect(plan).toContain('readCliEnv()')
   expect(plan).toContain('@t3-oss/env-core')
   expect(plan).toContain('https://env.t3.gg/docs/core')
   expect(plan).toContain(
@@ -336,6 +339,10 @@ it('rejects leftovers in the generated app even when the saved choices are corre
     'Missing runtime dependency: @t3-oss/env-core',
   )
   await manifest({ '@t3-oss/env-core': '1' })
+  expect(verify().stderr).toContain(
+    'Missing runtime dependency: @nestjs/config',
+  )
+  await manifest({ '@t3-oss/env-core': '1', '@nestjs/config': '1' })
   await writeFile(path.join(project, 'pnpm-lock.yaml'), '')
   expect(verify().stderr).toContain(
     'Unselected workspace or package manager file: pnpm-lock.yaml',
