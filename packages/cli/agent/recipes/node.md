@@ -1,3 +1,3 @@
 ## NestJS with native Node HTTP
 
-Use @nestjs/platform-node and compatible Nest packages (12.3 or newer). Create a NestNodeApplication with an explicit new NodeAdapter() in both the application and e2e bootstrap. Use node:http-compatible middleware. Exercise real requests and check app.getHttpAdapter().getType() is node.
+Use @nestjs/platform-node and compatible Nest packages (12.3 or newer). Import NodeAdapter from @nestjs/platform-node. In bootstrap(), let TypeScript infer the application type with `const app = await NestFactory.create(AppModule, new NodeAdapter())`. Omit the application type argument and its type import. In e2e tests use `moduleFixture.createNestApplication(new NodeAdapter())`. When Better Auth is selected, pass `{ bodyParser: false }` after the adapter in both calls. Use node:http-compatible middleware. Exercise real requests and check app.getHttpAdapter().getType() is node.

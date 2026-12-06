@@ -33,6 +33,22 @@ if (config.recipeVersion >= 18) {
       bootstrap.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword),
     'Define async function bootstrap() in src/main.ts',
   )
+  if (config.recipeVersion >= 20 && config.http === 'node') {
+    function checkFactoryCall(node) {
+      if (
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.expression.getText(main) === 'NestFactory' &&
+        node.expression.name.text === 'create'
+      )
+        assert.ok(
+          !node.typeArguments?.length,
+          'Let NestFactory.create infer the application type in src/main.ts. Omit the type argument and its type import.',
+        )
+      ts.forEachChild(node, checkFactoryCall)
+    }
+    checkFactoryCall(bootstrap.body)
+  }
   const last = main.statements.at(-1)
   const call =
     last &&
