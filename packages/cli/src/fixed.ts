@@ -67,12 +67,14 @@ async function render(
 export async function scaffoldFixed(target: string, stack: FixedStack) {
   const { pm, formatter, http, fullstack, projectName } = stack
   const sessions = stack.auth === 'better-auth'
+  const postgres = stack.orm !== 'none'
   const prisma = stack.orm === 'prisma'
   const start = stack.frontend === 'tanstack-start'
   const openapi = stack.docs !== 'none'
   const zod = stack.validation === 'zod'
   const context = {
     sessions,
+    postgres,
     prisma,
     fullstack,
     zod,
@@ -120,8 +122,9 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
     const manager = pm + '@' + pmVersion
     for (const layer of [
       'api',
-      stack.orm,
-      stack.orm + '-' + authVariant,
+      ...(postgres
+        ? ['postgres', stack.orm, stack.orm + '-' + authVariant]
+        : ['no-database']),
       ...(sessions ? ['auth'] : []),
       ...(openapi ? [stack.docs] : []),
     ])
@@ -142,10 +145,14 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
         test: 'vitest run',
         'test:e2e': 'vitest run --config vitest.config.e2e.ts',
         'env:init': 'node scripts/init-env.mjs',
-        'db:generate': prisma ? gen : 'drizzle-kit generate',
-        'db:migrate': prisma
-          ? 'prisma migrate deploy --config prisma7.config.ts'
-          : 'drizzle-kit migrate',
+        ...(postgres
+          ? {
+              'db:generate': prisma ? gen : 'drizzle-kit generate',
+              'db:migrate': prisma
+                ? 'prisma migrate deploy --config prisma7.config.ts'
+                : 'drizzle-kit migrate',
+            }
+          : {}),
         ...(prisma
           ? {
               'db:check':
@@ -165,13 +172,17 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
         '@nestjs/core',
         '@nestjs/config',
         '@nestjs/platform-' + http,
-        'pg',
         'reflect-metadata',
         'rxjs',
         'zod',
-        ...(prisma
-          ? ['@prisma/client', '@prisma/adapter-pg']
-          : ['drizzle-orm']),
+        ...(postgres
+          ? [
+              'pg',
+              ...(prisma
+                ? ['@prisma/client', '@prisma/adapter-pg']
+                : ['drizzle-orm']),
+            ]
+          : []),
         ...(sessions
           ? [
               'better-auth',
@@ -190,14 +201,13 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
         '@nestjs/cli',
         '@nestjs/schematics',
         '@nestjs/testing',
-        '@types/pg',
         '@types/node',
         'typescript',
         'vitest',
         'vite',
         'oxlint',
         formatter,
-        prisma ? 'prisma' : 'drizzle-kit',
+        ...(postgres ? ['@types/pg', prisma ? 'prisma' : 'drizzle-kit'] : []),
         ...(sessions ? ['auth'] : []),
       ),
     }
@@ -241,7 +251,7 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
         sessions,
         start,
         pm,
-        { mode: 'fixed', prismaBuild: prisma },
+        { mode: 'fixed', prismaBuild: prisma, postgres },
       )
     }
     for (const dir of fullstack ? [api, web] : [api]) {
@@ -287,7 +297,7 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
     )
     await writeFile(
       path.join(stage, 'README.md'),
-      quickstart(projectName, fullstack, sessions, start, pm),
+      quickstart(projectName, fullstack, sessions, start, pm, postgres),
     )
     const servers = { ...stack.servers }
     if (prisma) {

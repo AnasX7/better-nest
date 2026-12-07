@@ -29,10 +29,10 @@ Both modes support standalone API or full-stack Turborepo with Next.js or TanSta
 ```sh
 bn my-api --mode fixed --http node --orm prisma --docs swagger --yes
 bn my-app --mode agent --setup fullstack --frontend next
-bn my-api --mode agent --db none
+bn my-api --db none
 ```
 
-Agent mode also offers **No database** (`--db none`). This skips the ORM and Better Auth questions. The API serves `/health` without external services.
+Both modes offer **No database** (`--db none`). This skips the ORM and Better Auth questions. The API serves `/health` without external services.
 
 Agent-mode APIs include structured Pino request logs, Helmet headers, and a global Nest throttler. The default is 100 requests per client per controller handler in 60 seconds, with counters local to each server process. Configure the API with `RATE_LIMIT_MAX` and `RATE_LIMIT_TTL_MS`. If you select Swagger or Scalar, `/docs` and `/openapi.json` are available locally. Set `ENABLE_DOCS=true` to expose them with `NODE_ENV=production`.
 

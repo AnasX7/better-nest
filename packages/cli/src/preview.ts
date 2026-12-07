@@ -430,10 +430,6 @@ export async function preview(
     throw new Error('--responses requires --mode agent.')
   if (fixed && (options.handoff || options.fullVerify))
     throw new Error('--handoff and --full-verify require --mode agent.')
-  if (fixed && options.db === 'none')
-    throw new Error('The no-database option requires --mode agent.')
-  if (fixed)
-    fields.db.options = fields.db.options.filter((o) => o.value === 'postgres')
   if (options.choicesJson) {
     console.log(
       JSON.stringify(
@@ -561,8 +557,7 @@ export async function preview(
     )
       frontend = await askChoice(fields.frontend, frontend)
     if (!options.yes && !options.http) http = await askChoice(fields.http, http)
-    if (!fixed && !options.yes && !options.db)
-      db = await askChoice(fields.db, db)
+    if (!options.yes && !options.db) db = await askChoice(fields.db, db)
     if (db === 'none') {
       if (options.posts === 'yes') throw new Error('Posts require PostgreSQL.')
       posts = 'no'
@@ -664,9 +659,9 @@ export async function preview(
       !cli.args[0] ||
       (!options.setup && !options.frontend) ||
       !options.http ||
+      !options.db ||
       (!fixed &&
-        (!options.db ||
-          !options.responses ||
+        (!options.responses ||
           !options.docker ||
           (options.git && !options.hooks) ||
           (db === 'postgres' && !options.posts) ||

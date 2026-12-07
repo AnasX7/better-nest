@@ -16,10 +16,10 @@ Both modes support standalone API or full-stack Turborepo with Next.js or TanSta
 ```sh
 bn my-api --mode fixed --http node --orm prisma --docs swagger --yes
 bn my-app --mode agent --setup fullstack --frontend next
-bn my-api --mode agent --db none
+bn my-api --db none
 ```
 
-Agent mode also offers **No database** (`--db none`). This skips the ORM and Better Auth questions. The API serves `/health` without external services.
+Both modes offer **No database** (`--db none`). This skips the ORM and Better Auth questions. The API serves `/health` without external services.
 
 Agent-mode application routes use a global `/api` prefix. The public greeting is `GET /api` and the selected Better Auth session example is `GET /api/me`. Health, docs and Better Auth keep their existing URLs.
 

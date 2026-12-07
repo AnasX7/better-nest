@@ -470,9 +470,6 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
     expect(
       run(root, 'bad', '--yes', '--db', 'none', ...flags).stderr,
     ).toContain('require PostgreSQL')
-  expect(runCli(root, 'bad', '--yes', '--db', 'none').stderr).toContain(
-    'requires --mode agent',
-  )
   expect(await readdir(root)).not.toContain('bad')
 })
 
@@ -1714,15 +1711,92 @@ it.each(['standalone', 'fullstack'])(
   },
 )
 
+it('isolates fixed database-free layouts after generating PostgreSQL and Better Auth', async () => {
+  const root = await workspace()
+  const generate = (name: string, ...args: string[]) =>
+    runCli(
+      root,
+      name,
+      '--mode',
+      'fixed',
+      '--yes',
+      '--no-install',
+      '--no-git',
+      '--agent',
+      'codex',
+      ...args,
+    )
+  const sessions = generate(
+    'sessions',
+    '--db',
+    'postgres',
+    '--orm',
+    'drizzle',
+    '--auth',
+    'better-auth',
+  )
+  expect(sessions.status, sessions.stderr).toBe(0)
+  for (const flags of [
+    ['--orm', 'prisma'],
+    ['--auth', 'better-auth'],
+  ])
+    expect(generate('invalid', '--db', 'none', ...flags).stderr).toContain(
+      'require PostgreSQL',
+    )
+  expect(await readdir(root)).not.toContain('invalid')
+  for (const [name, ...args] of [
+    ['api'],
+    ['next-app', '--frontend', 'next'],
+    ['start-app', '--frontend', 'tanstack-start'],
+  ]) {
+    const result = generate(name, '--db', 'none', ...args)
+    expect(result.status, result.stderr).toBe(0)
+    const project = path.join(root, name)
+    const api = args.length ? 'apps/api/' : ''
+    const entries = await readdir(project, {
+      recursive: true,
+      withFileTypes: true,
+    })
+    const excluded =
+      /postgres|database_url|better[-_]auth|drizzle|prisma|db:(?:generate|migrate)|auth:generate|\/api\/auth/i
+    for (const entry of entries) {
+      const file = path.join(entry.parentPath, entry.name)
+      expect(path.relative(project, file)).not.toMatch(
+        /(?:^|[/\\])(?:database|auth|drizzle|prisma|migrations|dashboard)(?:[/\\]|$)|env\.cli\.ts/,
+      )
+      if (entry.isFile())
+        expect(await readFile(file, 'utf8'), file).not.toMatch(excluded)
+    }
+    const env = await readFile(path.join(project, api + '.env'), 'utf8')
+    expect(env.trim()).toBe(args.length ? 'API_PORT=3001' : 'PORT=3000')
+    const pkg = JSON.parse(
+      await readFile(path.join(project, api + 'package.json'), 'utf8'),
+    )
+    expect({ ...pkg.dependencies, ...pkg.devDependencies }).not.toHaveProperty(
+      'pg',
+    )
+    expect({ ...pkg.dependencies, ...pkg.devDependencies }).not.toHaveProperty(
+      '@types/pg',
+    )
+    expect(
+      await readFile(
+        path.join(project, api + 'src/health/health.controller.ts'),
+        'utf8',
+      ),
+    ).toContain("status: 'ok'")
+  }
+  expect(
+    await readdir(path.join(root, 'sessions/src/database/schema')),
+  ).toContain('auth.schema.ts')
+})
+
 it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling choices', async () => {
   const root = await workspace()
   const fixed = JSON.parse(runCli(root, '--choices-json').stdout).fields
   const agent = JSON.parse(
     runCli(root, '--mode', 'agent', '--choices-json').stdout,
   ).fields
-  expect(fixed.db.options.map((o: { value: string }) => o.value)).toEqual([
-    'postgres',
-  ])
+  expect(fixed.db).toEqual(agent.db)
   expect(fixed.responses).toBeUndefined()
   expect(agent.responses.default).toBe('native')
   expect(fixed.posts).toBeUndefined()
@@ -1807,7 +1881,6 @@ it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling
   )
   expect({
     ...fixed,
-    db: agent.db,
     docker: agent.docker,
     hooks: agent.hooks,
     responses: agent.responses,
