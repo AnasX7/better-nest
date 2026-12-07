@@ -1,4 +1,4 @@
-![Better Nest banner](assets/better-nest.webp)
+![Better Nest CLI with the red NestJS logo](assets/better-nest.webp)
 
 # Better Nest
 
