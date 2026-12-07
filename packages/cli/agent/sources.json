@@ -44,6 +44,9 @@
     "Drizzle migrations": "https://orm.drizzle.team/docs/migrations",
     "Drizzle Kit MCP": "https://orm.drizzle.team/docs/drizzle-kit-mcp"
   },
+  "better-auth-bearer": {
+    "Better Auth bearer plugin": "https://www.better-auth.com/docs/plugins/bearer"
+  },
   "better-auth": {
     "Better Auth CLI": "https://better-auth.com/docs/concepts/cli",
     "Nest integration maintainer": "https://github.com/ThallesP/nestjs-better-auth",

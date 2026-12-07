@@ -39,14 +39,21 @@ const frontendOptions = [
   { value: 'next', label: 'Next.js App Router' },
   { value: 'tanstack-start', label: 'TanStack Start' },
 ]
+const yesNoOptions = [
+  { value: 'no', label: 'No' },
+  { value: 'yes', label: 'Yes' },
+]
+const bearerField = {
+  message: 'Enable bearer-token authentication?',
+  default: 'no',
+  when: { auth: 'better-auth' },
+  options: yesNoOptions,
+}
 const postsField = {
   message: 'Include a shared Posts CRUD example?',
   default: 'no',
   when: { db: 'postgres' },
-  options: [
-    { value: 'no', label: 'No' },
-    { value: 'yes', label: 'Yes' },
-  ],
+  options: yesNoOptions,
 }
 const responsesField = {
   message: 'REST response format',
@@ -346,9 +353,17 @@ export async function preview(
       postsField.message + ' (PostgreSQL, agent mode)',
     ).choices(postsField.options.map((o) => o.value)),
   )
+  cli.addOption(
+    new Option(
+      '--bearer <choice>',
+      bearerField.message + ' (Better Auth, agent mode)',
+    ).choices(yesNoOptions.map((o) => o.value)),
+  )
   cli.parse(args, { from: 'user' })
   const options = cli.opts()
   const fixed = options.mode === 'fixed'
+  if (fixed && options.bearer)
+    throw new Error('--bearer requires --mode agent.')
   if (fixed && options.posts) throw new Error('--posts requires --mode agent.')
   if (fixed && options.responses)
     throw new Error('--responses requires --mode agent.')
@@ -365,7 +380,12 @@ export async function preview(
           projectName: { default: projectNameDefault },
           fields: fixed
             ? fields
-            : { ...fields, responses: responsesField, posts: postsField },
+            : {
+                ...fields,
+                responses: responsesField,
+                posts: postsField,
+                bearer: bearerField,
+              },
           agent: { options: agentOptions },
           flags: {
             git: { default: true, disable: '--no-git' },
@@ -399,6 +419,7 @@ export async function preview(
   const selected: Record<string, string> = {}
   for (const [key, choice] of Object.entries(tooling))
     selected[key] = options[key] ?? choice.default
+  let bearer: string = options.bearer ?? bearerField.default
   let posts: string = options.posts ?? postsField.default
   let responses: string = options.responses ?? responsesField.default
   const detected = activeClient()
@@ -496,6 +517,13 @@ export async function preview(
       responses = await askChoice(responsesField, responses)
     if (!fixed && db === 'postgres' && !options.yes && !options.posts)
       posts = await askChoice(postsField, posts)
+    if (auth !== 'better-auth') {
+      if (options.bearer === 'yes')
+        throw new Error('Bearer tokens require Better Auth.')
+      bearer = 'no'
+    } else if (!fixed && !options.yes && !options.bearer) {
+      bearer = await askChoice(bearerField, bearer)
+    }
     servers = await projectServers(
       auth,
       setup === 'fullstack' && frontend === 'next',
@@ -527,6 +555,9 @@ export async function preview(
           'API docs: ' + selected.docs,
           ...(fixed ? [] : ['Responses: ' + responses]),
           ...(!fixed && db === 'postgres' ? ['Shared Posts: ' + posts] : []),
+          ...(!fixed && auth === 'better-auth'
+            ? ['Bearer tokens: ' + bearer]
+            : []),
         ].join(' · '),
         `Auth: ${auth} · Agent: ${agent} · Git: ${options.git} · Install: ${options.install}`,
         mcpSummary,
@@ -541,7 +572,8 @@ export async function preview(
       (!fixed &&
         (!options.db ||
           !options.responses ||
-          (db === 'postgres' && !options.posts))) ||
+          (db === 'postgres' && !options.posts) ||
+          (auth === 'better-auth' && !options.bearer))) ||
       (db === 'postgres' && (!options.orm || !options.auth)) ||
       Object.keys(tooling).some((key) => !options[key]) ||
       (setup === 'fullstack' && !options.frontend)
@@ -581,7 +613,7 @@ export async function preview(
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 25,
+    recipeVersion: 26,
     fullVerify: Boolean(options.fullVerify || fullstack),
     setupId: randomUUID(),
     projectName,
@@ -592,10 +624,12 @@ export async function preview(
     lint: 'oxlint',
     responses,
     posts,
+    bearer,
     addons: [
       ...(selected.docs === 'none' ? [] : [selected.docs]),
       ...(responses === 'standard' ? ['standard-responses'] : []),
       ...(posts === 'yes' ? ['posts'] : []),
+      ...(bearer === 'yes' ? ['bearer'] : []),
     ],
     ...(fullstack ? { arch: 'monorepo', frontend } : {}),
     http,
@@ -617,6 +651,7 @@ export async function preview(
   if (fullstack) recipes.unshift('fullstack', frontend)
   if (auth === 'better-auth') {
     recipes.push('better-auth', 'better-auth-' + orm)
+    if (bearer === 'yes') recipes.push('better-auth-bearer')
     if (http === 'node') recipes.push('better-auth-node')
     if (fullstack) recipes.push('better-auth-client', frontend + '-auth')
   }
@@ -798,6 +833,9 @@ export async function resume(args: string[]) {
           ...(saved.recipeVersion >= 25 && saved.posts === 'yes'
             ? ['posts']
             : []),
+          ...(saved.recipeVersion >= 26 && saved.bearer === 'yes'
+            ? ['bearer']
+            : []),
         ]))) ||
     (saved.recipeVersion >= 16 &&
       !(saved.db === 'postgres'
@@ -806,6 +844,11 @@ export async function resume(args: string[]) {
           saved.db === 'none' &&
           saved.orm === 'none' &&
           saved.auth === 'none')) ||
+    (saved.recipeVersion >= 26 &&
+      !(
+        saved.bearer === 'no' ||
+        (saved.bearer === 'yes' && saved.auth === 'better-auth')
+      )) ||
     (saved.recipeVersion >= 25 &&
       !(
         saved.posts === 'no' ||
@@ -817,7 +860,7 @@ export async function resume(args: string[]) {
     saved.projectName !== projectName ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24, 25,
+      22, 23, 24, 25, 26,
     ].includes(saved.recipeVersion) ||
     (saved.recipeVersion >= 10 &&
       (saved.arch === 'monorepo'

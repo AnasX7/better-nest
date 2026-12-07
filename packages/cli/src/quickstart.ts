@@ -9,7 +9,12 @@ export function quickstart(
   pm = 'npm',
   postgres = true,
   agentDocs?: string,
-  routes?: { prefix: string; responses?: string; posts?: boolean },
+  routes?: {
+    prefix: string
+    responses?: string
+    posts?: boolean
+    bearer?: boolean
+  },
 ) {
   const apiPrefix = routes?.prefix ?? ''
   const env = fullstack ? 'apps/api/.env' : '.env'
@@ -77,6 +82,11 @@ export function quickstart(
               : 'Email and password sessions are served at /api/auth. GET ' +
                 apiPrefix +
                 '/me returns the signed-in email.',
+          ]
+        : []),
+      ...(routes?.bearer
+        ? [
+            'For API clients, read the set-auth-token response header after POST /api/auth/sign-in/email. Send its value as `Authorization: Bearer <token>` on GET /api/me. The browser continues to use its session cookie.',
           ]
         : []),
       ...(routes?.posts

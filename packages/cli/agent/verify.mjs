@@ -149,7 +149,13 @@ function checkValidation(body) {
   }
 }
 
-async function checkSession(origin, meRoute, standard) {
+async function checkSession(
+  origin,
+  meRoute,
+  standard,
+  bearer,
+  apiOrigin = origin,
+) {
   const request = (route, options) =>
     fetch(origin + route, {
       signal: AbortSignal.timeout(5000),
@@ -170,9 +176,13 @@ async function checkSession(origin, meRoute, standard) {
       body: JSON.stringify(credentials),
     })
     assert.ok(response.ok, `${operation} returned HTTP ${response.status}`)
+    const auth =
+      standard || (bearer === 'no' && operation === 'sign-in')
+        ? await response.json()
+        : undefined
     if (standard)
       assert.equal(
-        (await response.json()).user?.email,
+        auth.user?.email,
         email,
         'Expected the native Better Auth user',
       )
@@ -190,6 +200,48 @@ async function checkSession(origin, meRoute, standard) {
         email,
         meRoute + ' must identify the signed-in user',
       )
+      if (bearer) {
+        const issued = response.headers.get('set-auth-token')
+        assert.equal(
+          Boolean(issued),
+          bearer === 'yes',
+          'Token issuance must match the bearer selection',
+        )
+        // With bearer disabled, use the live session token from this sign-in as a negative control.
+        const token = bearer === 'yes' ? issued : auth.token
+        assert.ok(
+          typeof token === 'string' && token.length,
+          'Expected a sign-in session token',
+        )
+        for (const target of new Set([origin, apiOrigin])) {
+          const identity = await fetch(target + meRoute, {
+            headers: { authorization: 'Bearer ' + token },
+            redirect: 'error',
+            signal: AbortSignal.timeout(5000),
+          })
+          assert.equal(
+            identity.status,
+            bearer === 'yes' ? 200 : 401,
+            'Bearer-only GET ' + meRoute,
+          )
+          if (identity.ok) {
+            const json = await identity.json()
+            assert.equal((standard ? json.data : json)?.email, email)
+          }
+        }
+        if (bearer === 'yes') {
+          const invalid = await request(meRoute, {
+            headers: {
+              authorization: 'Bearer ' + randomBytes(32).toString('hex'),
+            },
+          })
+          assert.equal(
+            invalid.status,
+            401,
+            'Invalid bearer token must be rejected',
+          )
+        }
+      }
     }
   }
   return { email, cookie }
@@ -397,8 +449,13 @@ async function verify() {
   if (
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24, 25,
+      22, 23, 24, 25, 26,
     ].includes(config.recipeVersion) ||
+    (config.recipeVersion >= 26 &&
+      !(
+        config.bearer === 'no' ||
+        (config.bearer === 'yes' && config.auth === 'better-auth')
+      )) ||
     (config.recipeVersion >= 25 &&
       !(
         config.posts === 'no' ||
@@ -448,6 +505,8 @@ async function verify() {
         stack.addons.push('standard-responses')
       if (config.recipeVersion >= 25 && config.posts === 'yes')
         stack.addons.push('posts')
+      if (config.recipeVersion >= 26 && config.bearer === 'yes')
+        stack.addons.push('bearer')
     }
     if (config.recipeVersion >= 4) {
       assert.ok(
@@ -1438,6 +1497,8 @@ async function exercise(config, manifest, focused = false) {
         webOrigin,
         fullstack ? '/api/me' : mePath,
         config.responses === 'standard',
+        config.bearer,
+        origin,
       )
       const rows = docker([
         'exec',

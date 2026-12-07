@@ -54,6 +54,8 @@ Choose Codex, Claude Code, Cursor or Other, then choose the setup, HTTP adapter 
 
 Drizzle projects keep schemas in `src/database/schema/` and migrations in `drizzle/`. Selecting Better Auth adds `src/auth/` for the Nest integration, shared configuration and CLI entry point. Its generated models live in `src/database/schema/auth.schema.ts` for Drizzle or `prisma/models/auth.prisma` for Prisma. Prisma projects keep `prisma/schema.prisma` and `prisma/migrations/` at the API root. The Nest DatabaseModule exports PrismaService from `src/database/prisma.service.ts`. The generated client lives in `src/database/generated/`. In agent mode the greeting is `GET /api` and the session example is `GET /api/me` on `AppController`. Health stays at `GET /health` and Better Auth stays at `/api/auth/*`.
 
+Agent mode offers Better Auth’s bearer plugin with `--bearer yes` (default `no`). API clients can use the sign-in response’s `set-auth-token` header to authenticate with `Authorization: Bearer <token>`. Browser sessions use cookies.
+
 PostgreSQL projects in agent mode can include a shared Posts CRUD example with `--posts yes` (default `no`). All five routes under `/api/posts` require a session when Better Auth is selected. With authentication disabled they are public.
 
 Agent mode offers `--responses native|standard`. Native Nest responses are the default. With `--responses standard`, JSON endpoints return `{ message, data }`, validation errors include field/message pairs, and health checks and Better Auth endpoints use their native formats. A signed-in user's email is at `data.email` on `GET /api/me`.
