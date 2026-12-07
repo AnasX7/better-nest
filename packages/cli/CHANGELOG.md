@@ -1,5 +1,10 @@
 # create-better-nest
 
+## 2.0.0
+
+- Create a standalone Nest API or a full-stack Turborepo using fixed templates or agent mode. The Codex `/better-nest` skill offers the same stack choices.
+- Generated projects format source, tests and configuration after scaffolding. Prisma schemas stay formatted when regenerating Better Auth models. Staged checks respect generated files and vendored skills.
+
 ## 2.0.0-rc.1
 
 - Scaffold a Nest API or a Next.js or TanStack Start workspace from pinned templates with `bn`. Choose `--mode agent` or the Codex `/better-nest` skill to build from current upstream integrations.
