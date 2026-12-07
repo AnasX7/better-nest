@@ -21,6 +21,10 @@ bn my-api --mode agent --db none
 
 Agent mode also offers **No database** (`--db none`). This skips the ORM and Better Auth questions. The API serves `/health` without external services.
 
+Agent-mode application routes use a global `/api` prefix. The public greeting is `GET /api` and the selected Better Auth session example is `GET /api/me`. Health, docs and Better Auth keep their existing URLs.
+
+Agent mode offers `--responses native|standard`. Native Nest responses are the default. With `--responses standard`, JSON endpoints return `{ message, data }`, validation errors include field/message pairs, and health checks and Better Auth endpoints use their native formats. A signed-in user's email is at `data.email` on `GET /api/me`.
+
 Agent-mode APIs include structured Pino request logs, Helmet headers, and a global Nest throttler. The default is 100 requests per client per controller handler in 60 seconds, with counters local to each server process. Configure the API with `RATE_LIMIT_MAX` and `RATE_LIMIT_TTL_MS`. If you select Swagger or Scalar, `/docs` and `/openapi.json` are available locally. Set `ENABLE_DOCS=true` to expose them with `NODE_ENV=production`.
 
 Fixed mode uses pinned direct dependencies, writes the selected manager’s lockfile, and sets up a local environment. See the generated README for migrations and startup. Use `--no-install` for a lockfile-only scaffold. In fixed mode, `--agent codex|claude|cursor` selects the client for project MCP configuration. Installed builds also add the upstream Nest skills and the skills for selected auth and ORM integrations. The v1 workflow is available via `bn legacy <name>`.

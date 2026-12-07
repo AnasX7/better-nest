@@ -42,12 +42,14 @@
       "zod": {
         "label": "Standard Schema with Zod",
         "url": "https://docs.nestjs.com/techniques/validation",
-        "instruction": "Register the built-in StandardSchemaValidationPipe globally via APP_PIPE in AppModule. Use a Zod object on the public AppController GET / query with @Query({ schema: greetingQuery }). Accept an optional nonempty name of at most 80 characters. Test that a valid name succeeds and an invalid name returns 400."
+        "instruction": "Register the built-in StandardSchemaValidationPipe globally via APP_PIPE in AppModule. Use a Zod object on the public AppController GET /api query with @Query({ schema: greetingQuery }). Accept an optional nonempty name of at most 80 characters. Test that a valid name succeeds and an invalid name returns 400.",
+        "responseInstruction": "In the StandardSchemaValidationPipe exceptionFactory map each issue's path segments (including object keys) to a dotted field and keep its issue.message."
       },
       "class-validator": {
         "label": "class-validator",
         "url": "https://docs.nestjs.com/techniques/validation",
-        "instruction": "Install class-validator and class-transformer as runtime dependencies. Register ValidationPipe globally via APP_PIPE with transform: true, whitelist: true and forbidNonWhitelisted: true. Use a concrete decorated DTO on the public AppController GET / query and preserve runtime parameter type metadata. Accept an optional string name of length 1–80. E2E test valid input, invalid length and unknown keys. Keep Zod for environment validation."
+        "instruction": "Install class-validator and class-transformer as runtime dependencies. Register ValidationPipe globally via APP_PIPE with transform: true, whitelist: true and forbidNonWhitelisted: true. Use a concrete decorated DTO on the public AppController GET /api query and preserve runtime parameter type metadata. Accept an optional string name of length 1–80. E2E test valid input, invalid length and unknown keys. Keep Zod for environment validation.",
+        "responseInstruction": "In the ValidationPipe exceptionFactory walk ValidationError.children recursively, converting constraints to field/message pairs with dotted property paths."
       }
     },
     "default": "zod"

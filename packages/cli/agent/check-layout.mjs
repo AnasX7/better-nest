@@ -94,6 +94,13 @@ const required = [
   'health/health.module.ts',
   'health/health.controller.ts',
 ]
+if (config.recipeVersion >= 24) {
+  assert.equal(
+    source.includes('common/interceptors/transform.interceptor.ts'),
+    config.responses === 'standard',
+    'Generate TransformInterceptor only for standardized responses',
+  )
+}
 if (!postgres)
   assert.ok(
     !source.includes('database') && !source.includes('config/env.cli.ts'),
@@ -358,7 +365,7 @@ const hasMe = handlers.some(
 assert.equal(
   hasMe,
   withAuth,
-  'GET /me on AppController must match the authentication choice',
+  'The me handler on AppController must match the authentication choice',
 )
 
 if (withAuth) {

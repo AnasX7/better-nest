@@ -39,6 +39,14 @@ const frontendOptions = [
   { value: 'next', label: 'Next.js App Router' },
   { value: 'tanstack-start', label: 'TanStack Start' },
 ]
+const responsesField = {
+  message: 'REST response format',
+  default: 'native',
+  options: [
+    { value: 'native', label: 'Native Nest responses' },
+    { value: 'standard', label: 'Standardized success and error responses' },
+  ],
+}
 const ormOptions = [
   { value: 'drizzle', label: 'Drizzle' },
   { value: 'prisma', label: 'Prisma ORM 7' },
@@ -58,7 +66,15 @@ const agentValues = [...agentOptions.map((option) => option.value), 'manual']
 interface ToolChoice {
   message: string
   default: string
-  options: Record<string, { label: string; url?: string; instruction: string }>
+  options: Record<
+    string,
+    {
+      label: string
+      url?: string
+      instruction: string
+      responseInstruction?: string
+    }
+  >
 }
 
 async function toolingChoices(): Promise<Record<string, ToolChoice>> {
@@ -309,9 +325,17 @@ export async function preview(
         choice.options.map((option) => option.value),
       ),
     )
+  cli.addOption(
+    new Option(
+      '--responses <choice>',
+      'REST response format (agent mode)',
+    ).choices(responsesField.options.map((o) => o.value)),
+  )
   cli.parse(args, { from: 'user' })
   const options = cli.opts()
   const fixed = options.mode === 'fixed'
+  if (fixed && options.responses)
+    throw new Error('--responses requires --mode agent.')
   if (fixed && (options.handoff || options.fullVerify))
     throw new Error('--handoff and --full-verify require --mode agent.')
   if (fixed && options.db === 'none')
@@ -323,7 +347,7 @@ export async function preview(
       JSON.stringify(
         {
           projectName: { default: projectNameDefault },
-          fields,
+          fields: fixed ? fields : { ...fields, responses: responsesField },
           agent: { options: agentOptions },
           flags: {
             git: { default: true, disable: '--no-git' },
@@ -357,6 +381,7 @@ export async function preview(
   const selected: Record<string, string> = {}
   for (const [key, choice] of Object.entries(tooling))
     selected[key] = options[key] ?? choice.default
+  let responses: string = options.responses ?? responsesField.default
   const detected = activeClient()
   let agent: Client =
     options.agent === 'manual'
@@ -446,6 +471,8 @@ export async function preview(
       if (!options.yes && !options[key])
         selected[key] = await askChoice(toolFields[key], selected[key])
     }
+    if (!fixed && !options.yes && !options.responses)
+      responses = await askChoice(responsesField, responses)
     servers = await projectServers(
       auth,
       setup === 'fullstack' && frontend === 'next',
@@ -475,6 +502,7 @@ export async function preview(
           selected.pm,
           'oxlint + ' + selected.formatter,
           'API docs: ' + selected.docs,
+          ...(fixed ? [] : ['Responses: ' + responses]),
         ].join(' · '),
         `Auth: ${auth} · Agent: ${agent} · Git: ${options.git} · Install: ${options.install}`,
         mcpSummary,
@@ -486,7 +514,7 @@ export async function preview(
       !cli.args[0] ||
       (!options.setup && !options.frontend) ||
       !options.http ||
-      (!fixed && !options.db) ||
+      (!fixed && (!options.db || !options.responses)) ||
       (db === 'postgres' && (!options.orm || !options.auth)) ||
       Object.keys(tooling).some((key) => !options[key]) ||
       (setup === 'fullstack' && !options.frontend)
@@ -526,7 +554,7 @@ export async function preview(
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 22,
+    recipeVersion: 24,
     fullVerify: Boolean(options.fullVerify || fullstack),
     setupId: randomUUID(),
     projectName,
@@ -535,7 +563,11 @@ export async function preview(
     db,
     orm,
     lint: 'oxlint',
-    addons: selected.docs === 'none' ? [] : [selected.docs],
+    responses,
+    addons: [
+      ...(selected.docs === 'none' ? [] : [selected.docs]),
+      ...(responses === 'standard' ? ['standard-responses'] : []),
+    ],
     ...(fullstack ? { arch: 'monorepo', frontend } : {}),
     http,
     auth,
@@ -549,6 +581,7 @@ export async function preview(
     http,
     db === 'none' ? 'no-database' : db + '-' + orm,
   ]
+  if (responses === 'standard') recipes.push('standard-responses')
   if (selected.docs !== 'none') recipes.push('openapi')
   if (fullstack) recipes.unshift('fullstack', frontend)
   if (auth === 'better-auth') {
@@ -594,13 +627,21 @@ export async function preview(
     '## Confirmed tooling and add-ons',
     'Run package scripts and installs with the confirmed package manager. Make lint run Oxlint and use the selected formatter in each app. Remove previous linter packages, scripts and configs. Exclude generated schemas, routes, migrations and build outputs from formatting so regeneration stays reproducible. The final verifier runs format:check and lint before the production build.',
     ...Object.entries(tooling).map(([key, choice]) => {
-      const { label, url, instruction } = choice.options[selected[key]]
-      return instruction + (url ? ' [' + label + '](' + url + ')' : '')
+      const { label, url, instruction, responseInstruction } =
+        choice.options[selected[key]]
+      return (
+        [
+          instruction,
+          ...(responses === 'standard' && responseInstruction
+            ? [responseInstruction]
+            : []),
+        ].join(' ') + (url ? ' [' + label + '](' + url + ')' : '')
+      )
     }),
     '[Oxlint documentation](https://oxc.rs/docs/guide/usage/linter.html)',
     ...(auth === 'none'
       ? [
-          'Authentication is disabled. Omit the auth feature, its packages, schema, exports, environment settings and /me route.',
+          'Authentication is disabled. Omit the auth feature, its packages, schema, exports, environment settings and /api/me route.',
         ]
       : []),
     '## Framework documentation and integration maintainers',
@@ -713,10 +754,12 @@ export async function resume(args: string[]) {
         ([key, choice]) => !Object.hasOwn(choice.options, saved[key]),
       ) ||
         saved.lint !== 'oxlint' ||
-        !isDeepStrictEqual(
-          saved.addons,
-          saved.docs === 'none' ? [] : [saved.docs],
-        ))) ||
+        !isDeepStrictEqual(saved.addons, [
+          ...(saved.docs === 'none' ? [] : [saved.docs]),
+          ...(saved.recipeVersion >= 24 && saved.responses === 'standard'
+            ? ['standard-responses']
+            : []),
+        ]))) ||
     (saved.recipeVersion >= 16 &&
       !(saved.db === 'postgres'
         ? ormOptions.some((o) => o.value === saved.orm)
@@ -724,11 +767,13 @@ export async function resume(args: string[]) {
           saved.db === 'none' &&
           saved.orm === 'none' &&
           saved.auth === 'none')) ||
+    (saved.recipeVersion >= 24 &&
+      !responsesField.options.some((o) => o.value === saved.responses)) ||
     (saved.recipeVersion >= 19 && typeof saved.fullVerify !== 'boolean') ||
     saved.projectName !== projectName ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22,
+      22, 23, 24,
     ].includes(saved.recipeVersion) ||
     (saved.recipeVersion >= 10 &&
       (saved.arch === 'monorepo'

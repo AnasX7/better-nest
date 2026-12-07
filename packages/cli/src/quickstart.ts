@@ -9,7 +9,9 @@ export function quickstart(
   pm = 'npm',
   postgres = true,
   agentDocs?: string,
+  routes?: { prefix: string; responses?: string },
 ) {
+  const apiPrefix = routes?.prefix ?? ''
   const env = fullstack ? 'apps/api/.env' : '.env'
   const install = frozenInstall(pm)
   const dev = pm + (fullstack ? ' run dev' : ' run start:dev')
@@ -65,11 +67,26 @@ export function quickstart(
       fullstack
         ? 'Open http://localhost:3000 for the web app. Check API readiness at http://localhost:3001/health.'
         : 'Check API readiness at http://localhost:3000/health.',
+      ...(apiPrefix
+        ? ['The Nest greeting is available at GET ' + apiPrefix + '.']
+        : []),
       ...(sessions
         ? [
             fullstack
               ? 'Use the email and password form to sign up, sign in, and see the signed-in email.'
-              : 'Email and password sessions are served at /api/auth. GET /me returns the signed-in email.',
+              : 'Email and password sessions are served at /api/auth. GET ' +
+                apiPrefix +
+                '/me returns the signed-in email.',
+          ]
+        : []),
+      ...(routes?.responses === 'standard'
+        ? [
+            'JSON endpoints return `{ message, data }`. Request validation returns HTTP 400 with `{ message: "Validation failed", errors: [{ field, message }] }`. Use `@ResponseMessage("Profile loaded")` to customize a success message and `@SkipTransform()` for native HTTP responses.',
+            ...(sessions
+              ? [
+                  'Read the signed-in email from `data.email` on GET /api/me. Better Auth endpoints keep their own response format.',
+                ]
+              : []),
           ]
         : []),
       ...(agentDocs === undefined

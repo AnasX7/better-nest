@@ -21,6 +21,6 @@ export class AuthService extends BetterAuthService<
 
 Register this class in both `providers` and `exports` of the local AuthModule. A consuming feature imports AuthModule and injects the local class with `constructor(private readonly auth: AuthService) {}`. It can call `this.auth.api` or access `this.auth.instance` with the types of the configured plugins. Both must come from the instance registered by forRootAsync. Keep createAuth calls and adapter generics out of consumers.
 
-Place the example GET /me on AppController in src/app.controller.ts using the adapter's session decorator. Return 401 to anonymous callers and a JSON object with the signed-in user's email for a valid session. Keep GET / and GET /health public. The upstream adapter owns the authentication endpoints.
+Place the example GET /api/me on AppController in src/app.controller.ts using the adapter's session decorator. Return 401 to anonymous callers and a JSON object with the signed-in user's email for a valid session. Keep GET /api and GET /health public. Use @Get('me') on the unprefixed controller. The upstream adapter owns /api/auth. Include 'api/auth' and 'api/auth/*path' alongside 'health' in the global prefix exclusions for this selection, so Nest middleware on the auth base and its subpaths receives the original routes. Verify the session cookie at GET /api/me.
 
 Use the official auth CLI as a locked dev dependency compatible with the runtime. The CLI configuration must load without booting Nest or connecting to PostgreSQL. Cover sessions in test/auth.e2e-spec.ts.

@@ -29,6 +29,7 @@ export interface ScaffoldSettings {
   auth: string
   frontend?: string
   pm?: string
+  responses?: string
   docs?: string
   db?: string
   orm?: string
@@ -291,6 +292,9 @@ export async function scaffoldNest(
       pm,
       settings.db !== 'none',
       (settings.recipeVersion ?? 0) >= 22 ? settings.docs : undefined,
+      (settings.recipeVersion ?? 0) >= 23
+        ? { prefix: '/api', responses: settings.responses }
+        : undefined,
     ),
   )
   await writeProjectMcp(stage, client, servers)

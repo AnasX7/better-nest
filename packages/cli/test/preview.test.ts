@@ -89,7 +89,8 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 22,
+    recipeVersion: 24,
+    responses: 'native',
     fullVerify: false,
     projectName: 'demo',
     arch: 'standalone',
@@ -103,10 +104,15 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
   expect(plan).toContain('ThrottlerModule.forRootAsync')
   expect(plan).toContain('nestjs-pino')
   expect(plan).toContain('adapter.getInstance().register(fastifyHelmet)')
+  expect(plan).not.toContain('@SkipTransform()')
   expect(plan).not.toContain('ENABLE_DOCS')
   expect(plan).toContain('Focused verification reuses installed dependencies')
   expect(plan).not.toMatch(/prisma/i)
-  expect(plan).toContain('GET /me on AppController')
+  expect(plan).toContain('GET /api/me on AppController')
+  expect(plan).toContain("app.setGlobalPrefix('api'")
+  expect(await readFile(path.join(root, 'demo/README.md'), 'utf8')).toContain(
+    'GET /api/me',
+  )
   expect(plan).toContain('src/auth/auth.service.ts')
   expect(plan).toContain('env: Env')
   expect(plan).toContain(
@@ -135,6 +141,8 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
   const sessions = run(
     root,
     'sessions',
+    '--responses',
+    'standard',
     '--yes',
     '--agent',
     'codex',
@@ -146,6 +154,7 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
     'utf8',
   )
   expect(first).toContain('createAuth(database.db, env)')
+  expect(first).toContain('@SkipTransform()')
   const second = run(
     root,
     'plain',
@@ -162,7 +171,7 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
   const dir = path.join(root, 'plain')
   const read = (file: string) => readFile(path.join(dir, file), 'utf8')
   expect(JSON.parse(await read('.better-nest/better-nest.json'))).toMatchObject(
-    { db: 'none', orm: 'none', auth: 'none' },
+    { db: 'none', orm: 'none', auth: 'none', responses: 'native', addons: [] },
   )
   expect(await read('.better-nest/BUILD.md')).toContain('public liveness check')
   for (const file of [
@@ -1234,6 +1243,8 @@ it('carries full-stack tooling and API add-ons into the handoff and quickstart',
     'class-validator',
     '--docs',
     'scalar',
+    '--responses',
+    'standard',
     '--yes',
   )
   expect(result.status, result.stderr).toBe(0)
@@ -1245,6 +1256,8 @@ it('carries full-stack tooling and API add-ons into the handoff and quickstart',
     formatter: 'prettier',
     validation: 'class-validator',
     docs: 'scalar',
+    responses: 'standard',
+    addons: ['scalar', 'standard-responses'],
     lint: 'oxlint',
   })
   expect(await read('custom/README.md')).toContain(
@@ -1258,6 +1271,9 @@ it('carries full-stack tooling and API add-ons into the handoff and quickstart',
   const api = JSON.parse(await read('custom/apps/api/package.json'))
   expect(api.scripts['format:check']).toBe('prettier --check src test')
   const plan = await read('custom/.better-nest/BUILD.md')
+  expect(plan).toContain('@SkipTransform()')
+  expect(plan).toContain('body.data.email')
+  expect(await read('custom/README.md')).toContain('data.email')
   expect(plan).toContain("env.NODE_ENV !== 'production' || env.ENABLE_DOCS")
   expect(await read('custom/README.md')).toContain('ENABLE_DOCS=true')
   const tasks = JSON.parse(await read('custom/turbo.json')).tasks
@@ -1414,7 +1430,12 @@ it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling
   expect(fixed.db.options.map((o: { value: string }) => o.value)).toEqual([
     'postgres',
   ])
-  expect({ ...fixed, db: agent.db }).toEqual(agent)
+  expect(fixed.responses).toBeUndefined()
+  expect(agent.responses.default).toBe('native')
+  expect({ ...fixed, db: agent.db, responses: agent.responses }).toEqual(agent)
+  expect(
+    runCli(root, 'unsupported', '--responses', 'standard', '--yes').stderr,
+  ).toContain('--responses requires --mode agent.')
   for (const [name, args] of [
     [
       'sessions',

@@ -6,7 +6,8 @@ import { existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 
-const [origin, auth, tools, recipeVersion, frontend] = process.argv.slice(2)
+const [origin, auth, tools, recipeVersion, frontend, responses] =
+  process.argv.slice(2)
 const checkDashboard = Number(recipeVersion) >= 9
 const require = createRequire(path.join(tools, 'package.json'))
 const { chromium } = require('playwright-core')
@@ -76,7 +77,8 @@ try {
         responseFor('/api/me'),
         page.getByRole('button', { name: label, exact: true }).click(),
       ])
-      assert.equal((await identity.json()).email, email)
+      const body = await identity.json()
+      assert.equal((responses === 'standard' ? body.data : body)?.email, email)
       await page.getByText(email).filter({ visible: true }).first().waitFor()
     }
     if (checkDashboard) {

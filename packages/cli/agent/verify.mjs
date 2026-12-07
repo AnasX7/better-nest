@@ -48,7 +48,7 @@ async function waitUntil(description, check) {
   throw new Error(`Timed out waiting for ${description}`)
 }
 
-async function checkApiDefaults(startScript, startEnv) {
+async function checkApiDefaults(startScript, startEnv, greetingPath, standard) {
   // Boot only the API for this probe, including in a Turbo workspace.
   const probePort = String(await availablePort())
   const probeEnv = {
@@ -77,7 +77,7 @@ async function checkApiDefaults(startScript, startEnv) {
       signal: AbortSignal.timeout(5000),
     })
   for (const status of [200, 200, 429]) {
-    const response = await request('/', {
+    const response = await request(greetingPath, {
       authorization: 'Bearer ' + secret,
       cookie: 'session=' + secret,
     })
@@ -91,7 +91,8 @@ async function checkApiDefaults(startScript, startEnv) {
       response.headers.get('content-security-policy'),
       'Expected Helmet CSP',
     )
-    await response.arrayBuffer()
+    if (standard && status === 429) checkError(await response.json())
+    else await response.arrayBuffer()
   }
   for (const route of [
     '/docs',
@@ -123,14 +124,41 @@ async function checkApiDefaults(startScript, startEnv) {
   assert.ok(!output.includes(secret), 'Request credentials appeared in logs')
 }
 
-async function checkSession(origin, meRoute = '/me') {
+function checkSuccess(body, message) {
+  assert.deepEqual(Object.keys(body).sort(), ['data', 'message'])
+  assert.equal(body.message, message)
+  assert.notEqual(body.data, undefined)
+}
+
+function checkError(body) {
+  assert.deepEqual(Object.keys(body), ['message'])
+  assert.ok(typeof body.message === 'string' && body.message.length > 0)
+}
+
+function checkValidation(body) {
+  assert.deepEqual(Object.keys(body).sort(), ['errors', 'message'])
+  assert.ok(typeof body.message === 'string' && body.message.trim().length > 0)
+  assert.ok(
+    Array.isArray(body.errors) &&
+      body.errors.some((issue) => issue.field === 'name'),
+  )
+  for (const issue of body.errors) {
+    assert.deepEqual(Object.keys(issue).sort(), ['field', 'message'])
+    assert.equal(typeof issue.field, 'string')
+    assert.ok(typeof issue.message === 'string' && issue.message.length > 0)
+  }
+}
+
+async function checkSession(origin, meRoute, standard) {
   const request = (route, options) =>
     fetch(origin + route, {
       signal: AbortSignal.timeout(5000),
       redirect: 'error',
       ...options,
     })
-  assert.equal((await request(meRoute)).status, 401, 'anonymous GET /me')
+  const anonymous = await request(meRoute)
+  assert.equal(anonymous.status, 401, 'anonymous GET ' + meRoute)
+  if (standard) checkError(await anonymous.json())
   const email = `preview-${randomBytes(8).toString('hex')}@example.org`
   const password = randomBytes(24).toString('hex')
   const credentials = { email, password, name: 'Preview user' }
@@ -141,6 +169,12 @@ async function checkSession(origin, meRoute = '/me') {
       body: JSON.stringify(credentials),
     })
     assert.ok(response.ok, `${operation} returned HTTP ${response.status}`)
+    if (standard)
+      assert.equal(
+        (await response.json()).user?.email,
+        email,
+        'Expected the native Better Auth user',
+      )
     if (operation === 'sign-in') {
       const cookie = response.headers
         .getSetCookie()
@@ -148,11 +182,12 @@ async function checkSession(origin, meRoute = '/me') {
         .join('; ')
       assert.ok(cookie, 'sign-in must issue a session cookie')
       const me = await request(meRoute, { headers: { cookie } })
-      assert.equal(me.status, 200, 'authenticated GET /me')
+      assert.equal(me.status, 200, 'authenticated GET ' + meRoute)
+      const body = await me.json()
       assert.equal(
-        (await me.json()).email,
+        (standard ? body.data : body)?.email,
         email,
-        'GET /me must identify the signed-in user',
+        meRoute + ' must identify the signed-in user',
       )
     }
   }
@@ -292,8 +327,10 @@ async function verify() {
   if (
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22,
+      22, 23, 24,
     ].includes(config.recipeVersion) ||
+    (config.recipeVersion >= 24 &&
+      !['native', 'standard'].includes(config.responses)) ||
     (config.recipeVersion >= 19 && typeof config.fullVerify !== 'boolean') ||
     (config.recipeVersion < 14 && config.pm !== 'npm') ||
     (config.db !== 'postgres' &&
@@ -332,6 +369,8 @@ async function verify() {
       }
       assert.equal(config.lint, 'oxlint')
       stack.addons = config.docs === 'none' ? [] : [config.docs]
+      if (config.recipeVersion >= 24 && config.responses === 'standard')
+        stack.addons.push('standard-responses')
     }
     if (config.recipeVersion >= 4) {
       assert.ok(
@@ -1100,30 +1139,70 @@ async function exercise(config, manifest, focused = false) {
           }
         : startEnv,
     )
+    const standard = config.responses === 'standard'
+    const prefixed = config.recipeVersion >= 23
+    const greetingPath = prefixed ? '/api' : '/'
+    const mePath = prefixed ? '/api/me' : '/me'
     await waitForRoute(origin + '/health')
     if (config.recipeVersion >= 3) {
-      const getStatus = async (route) =>
-        (
-          await fetch(origin + route, {
-            redirect: 'manual',
-            signal: AbortSignal.timeout(5000),
-          })
-        ).status
-      assert.equal(await getStatus('/'), 200, 'public GET /')
+      const request = (route) =>
+        fetch(origin + route, {
+          redirect: 'manual',
+          signal: AbortSignal.timeout(5000),
+        })
+      const getStatus = async (route) => (await request(route)).status
+      const greeting = await request(greetingPath)
+      assert.equal(greeting.status, 200, 'public GET ' + greetingPath)
+      if (standard) {
+        checkSuccess(await greeting.json(), 'Greeting retrieved')
+        const health = await (await request('/health')).json()
+        assert.ok(
+          !Object.hasOwn(health, 'data'),
+          'Health must keep its native response',
+        )
+      }
+      if (prefixed) {
+        for (const path of [
+          '/',
+          '/me',
+          '/api/api',
+          '/api/api/me',
+          '/api/health',
+          '/api/docs',
+          '/api/openapi.json',
+          '/api/api/auth/get-session',
+        ])
+          assert.equal(
+            await getStatus(path),
+            404,
+            'Unexpected API route ' + path,
+          )
+      }
       if (config.recipeVersion >= 14) {
-        assert.equal(await getStatus('/?name=' + 'x'.repeat(80)), 200)
         assert.equal(
-          await getStatus('/?name='),
+          await getStatus(greetingPath + '?name=' + 'x'.repeat(80)),
+          200,
+        )
+        const invalid = await request(greetingPath + '?name=')
+        assert.equal(
+          invalid.status,
           400,
           'Request validation must reject an empty name',
         )
+        if (standard) checkValidation(await invalid.json())
+        else if (config.recipeVersion >= 24)
+          assert.equal(
+            (await invalid.json()).statusCode,
+            400,
+            'Expected native Nest validation errors',
+          )
         assert.equal(
-          await getStatus('/?name=' + 'x'.repeat(81)),
+          await getStatus(greetingPath + '?name=' + 'x'.repeat(81)),
           400,
           'Request validation must reject an oversized name',
         )
         if (config.validation === 'class-validator')
-          assert.equal(await getStatus('/?unexpected=true'), 400)
+          assert.equal(await getStatus(greetingPath + '?unexpected=true'), 400)
         if (config.docs === 'none') {
           for (const route of ['/docs', '/openapi.json'])
             assert.equal(await getStatus(route), 404)
@@ -1135,6 +1214,44 @@ async function exercise(config, manifest, focused = false) {
             doc.openapi && doc.paths?.['/health']?.get,
             'Expected the generated OpenAPI document',
           )
+          if (prefixed) {
+            assert.ok(doc.paths['/api']?.get, 'Missing GET /api in OpenAPI')
+            assert.equal(
+              Boolean(doc.paths['/api/me']?.get),
+              config.auth === 'better-auth',
+              'Unexpected session route in OpenAPI',
+            )
+            for (const path of [
+              '/',
+              '/me',
+              '/api/health',
+              '/api/api',
+              '/api/api/me',
+            ])
+              assert.ok(!doc.paths[path], 'Unexpected OpenAPI path ' + path)
+          }
+          if (standard) {
+            const example = (route, status) => {
+              const media =
+                doc.paths[route].get.responses[status]?.content?.[
+                  'application/json'
+                ]
+              const value =
+                media?.example ?? Object.values(media?.examples ?? {})[0]?.value
+              assert.ok(
+                value,
+                'Missing JSON response example for ' + route + ' ' + status,
+              )
+              return value
+            }
+            checkSuccess(example('/api', '200'), 'Greeting retrieved')
+            checkValidation(example('/api', '400'))
+            if (config.auth === 'better-auth')
+              assert.equal(
+                typeof example('/api/me', '200').data?.email,
+                'string',
+              )
+          }
           const ui = await fetch(origin + '/docs')
           assert.equal(ui.status, 200)
           const html = await ui.text()
@@ -1168,7 +1285,7 @@ async function exercise(config, manifest, focused = false) {
         }
       }
       if (config.auth === 'none') {
-        assert.equal(await getStatus('/me'), 404, 'auth-free GET /me')
+        assert.equal(await getStatus(mePath), 404, 'auth-free GET ' + mePath)
         assert.equal(
           await getStatus('/api/auth/get-session'),
           404,
@@ -1209,6 +1326,7 @@ async function exercise(config, manifest, focused = false) {
               browserTools,
               String(config.recipeVersion),
               config.frontend,
+              config.responses ?? 'native',
             ],
             { stdio: 'inherit' },
           )
@@ -1238,7 +1356,11 @@ async function exercise(config, manifest, focused = false) {
       }
     }
     if (config.auth === 'better-auth') {
-      const email = await checkSession(webOrigin, fullstack ? '/api/me' : '/me')
+      const email = await checkSession(
+        webOrigin,
+        fullstack ? '/api/me' : mePath,
+        config.responses === 'standard',
+      )
       const rows = docker([
         'exec',
         container,
@@ -1254,7 +1376,7 @@ async function exercise(config, manifest, focused = false) {
       )
     }
     if (config.recipeVersion >= 22)
-      await checkApiDefaults(startScript, startEnv)
+      await checkApiDefaults(startScript, startEnv, greetingPath, standard)
     if (focused) {
       console.log(
         'Verified installed API: production build, readiness, validation and selected integrations.',

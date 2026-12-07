@@ -1,11 +1,18 @@
 {
   "build": {
     "Nest CLI and official agent skills": "https://docs.nestjs.com/first-steps",
+    "Nest global prefix and route exclusions": "https://docs.nestjs.com/faq/global-prefix",
     "Nest CLI options": "https://docs.nestjs.com/cli/usages",
     "Nest testing": "https://docs.nestjs.com/fundamentals/testing",
     "Nest environment validation": "https://docs.nestjs.com/techniques/configuration#schema-validation",
     "Zod": "https://zod.dev",
     "Zod documentation MCP": "https://mcp.inkeep.com/zod/mcp"
+  },
+  "standard-responses": {
+    "Nest response mapping and interceptors": "https://docs.nestjs.com/interceptors#response-mapping",
+    "Nest exception filters": "https://docs.nestjs.com/exception-filters",
+    "Nest reflection and metadata": "https://docs.nestjs.com/fundamentals/execution-context#reflection-and-metadata",
+    "Nest file streaming": "https://docs.nestjs.com/techniques/streaming-files"
   },
   "no-database": {
     "Nest controllers": "https://docs.nestjs.com/controllers"
