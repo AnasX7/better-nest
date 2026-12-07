@@ -2,6 +2,7 @@
 
 [![npm version](https://badge.fury.io/js/create-better-nest.svg)](https://www.npmjs.com/package/create-better-nest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+![Repository Views](https://komarev.com/ghpvc/?username=AnasX7-better-nest&label=Repository+views&color=red&style=flat)
 
 Scaffold a NestJS API or a full-stack Turborepo using bundled templates or a coding agent.
 
