@@ -8,9 +8,11 @@ import {
 } from '@nestjs/common'
 import { Reflector } from '@nestjs/core'
 import { map } from 'rxjs'
+
 @Injectable()
 export class TransformInterceptor implements NestInterceptor {
   constructor(@Inject(Reflector) private reflector: Reflector) {}
+
   intercept(ctx: ExecutionContext, next: CallHandler) {
     const targets = [ctx.getHandler(), ctx.getClass()]
     const http = ctx.switchToHttp()

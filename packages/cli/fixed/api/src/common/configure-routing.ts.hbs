@@ -1,4 +1,5 @@
 import type { INestApplication } from "@nestjs/common";
+
 export function configureRouting(app: INestApplication) {
   app.setGlobalPrefix("api", { exclude: ["health"{{#if sessions}}, "api/auth", "api/auth/*path"{{/if}}] });
 }

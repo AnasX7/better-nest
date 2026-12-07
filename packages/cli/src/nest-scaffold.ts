@@ -11,6 +11,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
+import { configureFormatting, formattingIgnores } from './formatting'
 import { configurePreCommit } from './pre-commit'
 import { quickstart } from './quickstart'
 import { configureFullstack } from './fullstack-scaffold'
@@ -259,32 +260,17 @@ export async function scaffoldNest(
         dir === api && manifest.scripts.lint?.startsWith('oxlint')
           ? manifest.scripts.lint
           : 'oxlint src'
-      const sources = dir === api ? 'src test' : 'src'
-      manifest.scripts.format = formatter + ' --write ' + sources
-      manifest.scripts['format:check'] = formatter + ' --check ' + sources
-      const generated =
-        dir === api &&
-        settings.orm === 'prisma' &&
-        (settings.recipeVersion ?? 0) >= 17
-          ? 'src/database/generated/**'
-          : dir === api && sessions
-            ? 'src/database/schema/auth.schema.ts'
-            : dir !== api && start
-              ? 'src/routeTree.gen.ts'
-              : undefined
-      if (generated) {
-        if (formatter === 'oxfmt')
-          await writeFile(
-            path.join(dir, '.oxfmtrc.json'),
-            JSON.stringify({ ignorePatterns: [generated] }, null, 2) + '\n',
-          )
-        else
-          await appendFile(
-            path.join(dir, '.prettierignore'),
-            '\n' + generated + '\n',
-          )
-      }
       await writeFile(file, JSON.stringify(manifest, null, 2) + '\n')
+      const ignores = formattingIgnores(settings.orm, sessions, start)
+      await configureFormatting(dir, formatter, deps[formatter], ignores, true)
+      if (fullstack && dir === api)
+        await configureFormatting(
+          stage,
+          formatter,
+          deps[formatter],
+          ignores,
+          settings.hooks === 'yes',
+        )
     }
   }
   if (git && settings.hooks === 'yes') {

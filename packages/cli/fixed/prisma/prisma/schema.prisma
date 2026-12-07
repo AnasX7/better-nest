@@ -1,9 +1,10 @@
 generator client {
-  provider = "prisma-client"
-  output = "../src/database/generated"
-  moduleFormat = "esm"
+  provider            = "prisma-client"
+  output              = "../src/database/generated"
+  moduleFormat        = "esm"
   importFileExtension = "js"
 }
+
 datasource db {
   provider = "postgresql"
 }

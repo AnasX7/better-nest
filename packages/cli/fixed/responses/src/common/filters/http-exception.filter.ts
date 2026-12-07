@@ -7,11 +7,13 @@ import {
 } from '@nestjs/common'
 import { BaseExceptionFilter, HttpAdapterHost } from '@nestjs/core'
 import { STATUS_CODES } from 'node:http'
+
 @Catch()
 export class HttpExceptionFilter extends BaseExceptionFilter {
   constructor(@Inject(HttpAdapterHost) private host: HttpAdapterHost) {
     super(host.httpAdapter)
   }
+
   catch(exception: unknown, host: ArgumentsHost) {
     const adapter = this.host.httpAdapter
     const response = host.switchToHttp().getResponse()

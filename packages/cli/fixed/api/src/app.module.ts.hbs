@@ -1,27 +1,28 @@
-import { LoggerModule } from 'nestjs-pino'
+import { {{#if standard}}BadRequestException, {{/if}}Module, {{#if zod}}StandardSchemaValidationPipe{{else}}ValidationPipe{{/if}} } from '@nestjs/common'
+import { ConfigModule, ConfigService } from '@nestjs/config'
+import { APP_PIPE, APP_GUARD{{#if standard}}, APP_FILTER, APP_INTERCEPTOR{{/if}} } from '@nestjs/core'
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler'
-import type { Env } from './config/env.validation.js'
-{{#if posts}}
-import { PostsModule } from './posts/posts.module.js'
-{{/if}}
 {{#if standard}}
-import { BadRequestException } from '@nestjs/common'
-import { TransformInterceptor } from './common/interceptors/transform.interceptor.js'
-import { HttpExceptionFilter } from './common/filters/http-exception.filter.js'
 {{#unless zod}}
 import type { ValidationError } from 'class-validator'
 {{/unless}}
 {{/if}}
-import { ConfigModule, ConfigService } from "@nestjs/config";
-import { envSchema } from "./config/env.validation.js";
-import { Module, {{#if zod}}StandardSchemaValidationPipe{{else}}ValidationPipe{{/if}} } from "@nestjs/common";
-import { APP_PIPE, APP_GUARD{{#if standard}}, APP_FILTER, APP_INTERCEPTOR{{/if}} } from "@nestjs/core";
-import { AppController } from "./app.controller.js";
-import { AppService } from "./app.service.js";
+import { LoggerModule } from 'nestjs-pino'
+
+import { AppController } from './app.controller.js'
+import { AppService } from './app.service.js'
 {{#if sessions}}
-import { AuthModule } from "./auth/auth.module.js";
+import { AuthModule } from './auth/auth.module.js'
 {{/if}}
-import { HealthModule } from "./health/health.module.js";
+{{#if standard}}
+import { HttpExceptionFilter } from './common/filters/http-exception.filter.js'
+import { TransformInterceptor } from './common/interceptors/transform.interceptor.js'
+{{/if}}
+import { envSchema, type Env } from './config/env.validation.js'
+import { HealthModule } from './health/health.module.js'
+{{#if posts}}
+import { PostsModule } from './posts/posts.module.js'
+{{/if}}
 
 {{#if standard}}
 {{#unless zod}}
@@ -34,6 +35,7 @@ function issues(errors: ValidationError[], prefix = ""): { field: string; messag
     ];
   });
 }
+
 {{/unless}}
 {{/if}}
 @Module({
@@ -68,7 +70,6 @@ function issues(errors: ValidationError[], prefix = ""): { field: string; messag
         return [{ limit: env.RATE_LIMIT_MAX, ttl: env.RATE_LIMIT_TTL_MS }];
       },
     }),
-
   ],
   controllers: [AppController],
   providers: [

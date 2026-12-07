@@ -4,12 +4,19 @@ it("validates public requests", async () => {
   const app = await start();
   try {
     const origin = await app.getUrl();
-    expect((await fetch(origin + "/api?name=BetterNest")).status).toBe(200);
-    expect((await fetch(origin + "/api?name=")).status).toBe(400);
+
+    const greeting = await fetch(origin + "/api?name=BetterNest");
+    const invalid = await fetch(origin + "/api?name=");
+
+    expect(greeting.status).toBe(200);
+    expect(invalid.status).toBe(400);
 {{#if openapi}}
+
     const response = await fetch(origin + "/openapi.json");
+    const docs = await fetch(origin + "/docs");
+
     expect((await response.json()).paths).toHaveProperty("/health");
-    expect((await fetch(origin + "/docs")).status).toBe(200);
+    expect(docs.status).toBe(200);
 {{/if}}
   } finally {
     await app.close();

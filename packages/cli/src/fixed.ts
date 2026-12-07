@@ -9,8 +9,10 @@ import {
   rm,
   writeFile,
 } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import path from 'node:path'
 import Handlebars from 'handlebars'
+import { configureFormatting, formattingIgnores } from './formatting'
 import { configurePreCommit } from './pre-commit'
 import { configureFullstack } from './fullstack-scaffold'
 import {
@@ -133,11 +135,6 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
       shell: process.platform === 'win32' && command !== process.execPath,
     })
   const authVariant = sessions ? 'auth' : 'plain'
-  const tooling = (sources: string) => ({
-    lint: 'oxlint ' + sources,
-    format: formatter + ' --write ' + sources,
-    'format:check': formatter + ' --check ' + sources,
-  })
   try {
     const pmVersion = execFileSync(pm, ['--version'], {
       encoding: 'utf8',
@@ -158,6 +155,7 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
     ])
       await render(path.join(templates, layer), api, context)
     const gen = 'prisma generate --config prisma7.config.ts'
+    const prismaFormat = 'prisma format --config prisma7.config.ts'
     const generateFirst = prisma ? gen + ' && ' : ''
     const pkg = {
       name: projectName,
@@ -169,7 +167,7 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
         build: generateFirst + 'nest build',
         'start:dev': generateFirst + 'nest start --watch',
         'start:prod': 'node dist/main.js',
-        ...tooling('src test'),
+        lint: 'oxlint src test',
         test: 'vitest run',
         'test:e2e': 'vitest run --config vitest.config.e2e.ts',
         'env:init': 'node scripts/init-env.mjs',
@@ -183,6 +181,7 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
           : {}),
         ...(prisma
           ? {
+              'db:format': prismaFormat,
               'db:check':
                 'prisma migrate diff --config prisma7.config.ts --from-config-datasource --to-schema prisma --exit-code',
             }
@@ -190,7 +189,12 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
         ...(sessions
           ? {
               'auth:generate': prisma
-                ? gen + ' && node scripts/generate-auth.mjs && ' + gen
+                ? [
+                    gen,
+                    'node scripts/generate-auth.mjs',
+                    prismaFormat,
+                    gen,
+                  ].join(' && ')
                 : 'auth generate --config src/auth/auth.cli.ts --output src/database/schema/auth.schema.ts --yes',
             }
           : {}),
@@ -261,7 +265,7 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
         scripts: {
           dev: start ? 'vite dev --port 3000' : 'next dev',
           build: start ? 'vite build && tsc --noEmit' : 'next build',
-          ...tooling('src'),
+          lint: 'oxlint src',
         },
         dependencies: deps(
           'react',
@@ -344,27 +348,16 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
         })
       }
     }
-    for (const dir of fullstack ? [api, web] : [api]) {
-      const ignore =
-        dir === web
-          ? start
-            ? ['src/routeTree.gen.ts']
-            : []
-          : prisma
-            ? ['src/database/generated/**']
-            : sessions
-              ? ['src/database/schema/auth.schema.ts']
-              : []
-      await json(dir, '.oxlintrc.json', { ignorePatterns: ignore })
-      if (formatter === 'oxfmt')
-        await json(dir, '.oxfmtrc.json', { ignorePatterns: ignore })
-      else {
-        await json(dir, '.prettierrc', {})
-        await writeFile(
-          path.join(dir, '.prettierignore'),
-          ignore.join('\n') + '\n',
-        )
-      }
+    const ignores = formattingIgnores(stack.orm, sessions, start)
+    for (const dir of fullstack ? [stage, api, web] : [api]) {
+      if (formatter === 'prettier') await json(dir, '.prettierrc', {})
+      await configureFormatting(
+        dir,
+        formatter,
+        versions[formatter],
+        ignores,
+        dir !== stage || !fullstack || stack.hooks,
+      )
     }
     if (pm === 'pnpm')
       await writeFile(
@@ -462,9 +455,40 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
           )
         }
       }
-      if (prisma) run(pm, ['run', 'db:generate'], api)
-      for (const dir of fullstack ? [api, web] : [api])
-        run(pm, ['run', 'format'], dir)
+      if (prisma) {
+        run(pm, ['run', 'db:format'], api)
+        run(pm, ['run', 'db:generate'], api)
+      }
+      run(pm, ['run', 'format'])
+    } else {
+      // Keep node_modules absent while formatting the completed lockfile-only scaffold.
+      const execute =
+        pm === 'npm' ? ['exec', '--yes', '--'] : [pm === 'pnpm' ? 'dlx' : 'x']
+      if (prisma) {
+        // The API's Prisma config imports project dependencies that have not been installed.
+        const cwd = await mkdtemp(path.join(tmpdir(), 'better-nest-prisma-'))
+        try {
+          run(
+            pm,
+            [
+              ...execute,
+              'prisma@' + versions.prisma,
+              'format',
+              '--schema',
+              path.join(api, 'prisma'),
+            ],
+            cwd,
+          )
+        } finally {
+          await rm(cwd, { recursive: true, force: true })
+        }
+      }
+      run(pm, [
+        ...execute,
+        formatter + '@' + versions[formatter],
+        '--write',
+        '.',
+      ])
     }
     await rename(stage, target)
     console.log(

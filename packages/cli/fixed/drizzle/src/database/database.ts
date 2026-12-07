@@ -7,12 +7,14 @@ import {
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { Pool } from 'pg'
 import { ConfigService } from '@nestjs/config'
+
 import type { Env } from '../config/env.validation.js'
 import * as schema from './schema/index.js'
 
 @Injectable()
 export class Database implements OnApplicationShutdown {
   private readonly pool: Pool
+
   readonly db: ReturnType<typeof drizzle<typeof schema>>
 
   constructor(

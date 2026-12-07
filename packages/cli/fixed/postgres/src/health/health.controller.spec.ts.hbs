@@ -1,5 +1,6 @@
 import { Test } from "@nestjs/testing";
 import { ServiceUnavailableException } from "@nestjs/common";
+
 import { {{provider}} } from "../database/{{providerFile}}.js";
 import { HealthController } from "./health.controller.js";
 
@@ -16,9 +17,11 @@ describe("HealthController", () => {
         },
       ],
     }).compile();
+
     await expect(fixture.get(HealthController).health()).rejects.toThrow(
       ServiceUnavailableException,
     );
+
     await fixture.close();
   });
 });
