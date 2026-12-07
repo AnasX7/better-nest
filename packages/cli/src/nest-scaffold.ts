@@ -29,6 +29,7 @@ export interface ScaffoldSettings {
   auth: string
   frontend?: string
   pm?: string
+  admin?: string
   bearer?: string
   posts?: string
   responses?: string
@@ -299,6 +300,7 @@ export async function scaffoldNest(
             prefix: '/api',
             responses: settings.responses,
             posts: settings.posts === 'yes',
+            admin: settings.admin === 'yes',
             bearer: settings.bearer === 'yes',
           }
         : undefined,

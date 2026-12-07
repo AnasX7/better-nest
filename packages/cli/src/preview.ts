@@ -43,11 +43,18 @@ const yesNoOptions = [
   { value: 'no', label: 'No' },
   { value: 'yes', label: 'Yes' },
 ]
-const bearerField = {
-  message: 'Enable bearer-token authentication?',
+const authPluginDefaults = {
   default: 'no',
   when: { auth: 'better-auth' },
   options: yesNoOptions,
+}
+const bearerField = {
+  ...authPluginDefaults,
+  message: 'Enable bearer-token authentication?',
+}
+const adminField = {
+  ...authPluginDefaults,
+  message: 'Enable user administration?',
 }
 const postsField = {
   message: 'Include a shared Posts CRUD example?',
@@ -359,9 +366,16 @@ export async function preview(
       bearerField.message + ' (Better Auth, agent mode)',
     ).choices(yesNoOptions.map((o) => o.value)),
   )
+  cli.addOption(
+    new Option(
+      '--admin <choice>',
+      adminField.message + ' (Better Auth, agent mode)',
+    ).choices(yesNoOptions.map((o) => o.value)),
+  )
   cli.parse(args, { from: 'user' })
   const options = cli.opts()
   const fixed = options.mode === 'fixed'
+  if (fixed && options.admin) throw new Error('--admin requires --mode agent.')
   if (fixed && options.bearer)
     throw new Error('--bearer requires --mode agent.')
   if (fixed && options.posts) throw new Error('--posts requires --mode agent.')
@@ -385,6 +399,7 @@ export async function preview(
                 responses: responsesField,
                 posts: postsField,
                 bearer: bearerField,
+                admin: adminField,
               },
           agent: { options: agentOptions },
           flags: {
@@ -419,6 +434,7 @@ export async function preview(
   const selected: Record<string, string> = {}
   for (const [key, choice] of Object.entries(tooling))
     selected[key] = options[key] ?? choice.default
+  let admin: string = options.admin ?? adminField.default
   let bearer: string = options.bearer ?? bearerField.default
   let posts: string = options.posts ?? postsField.default
   let responses: string = options.responses ?? responsesField.default
@@ -520,9 +536,13 @@ export async function preview(
     if (auth !== 'better-auth') {
       if (options.bearer === 'yes')
         throw new Error('Bearer tokens require Better Auth.')
+      if (options.admin === 'yes')
+        throw new Error('User administration requires Better Auth.')
       bearer = 'no'
-    } else if (!fixed && !options.yes && !options.bearer) {
-      bearer = await askChoice(bearerField, bearer)
+      admin = 'no'
+    } else if (!fixed && !options.yes) {
+      if (!options.bearer) bearer = await askChoice(bearerField, bearer)
+      if (!options.admin) admin = await askChoice(adminField, admin)
     }
     servers = await projectServers(
       auth,
@@ -556,7 +576,7 @@ export async function preview(
           ...(fixed ? [] : ['Responses: ' + responses]),
           ...(!fixed && db === 'postgres' ? ['Shared Posts: ' + posts] : []),
           ...(!fixed && auth === 'better-auth'
-            ? ['Bearer tokens: ' + bearer]
+            ? ['Bearer tokens: ' + bearer, 'User administration: ' + admin]
             : []),
         ].join(' · '),
         `Auth: ${auth} · Agent: ${agent} · Git: ${options.git} · Install: ${options.install}`,
@@ -573,7 +593,7 @@ export async function preview(
         (!options.db ||
           !options.responses ||
           (db === 'postgres' && !options.posts) ||
-          (auth === 'better-auth' && !options.bearer))) ||
+          (auth === 'better-auth' && (!options.bearer || !options.admin)))) ||
       (db === 'postgres' && (!options.orm || !options.auth)) ||
       Object.keys(tooling).some((key) => !options[key]) ||
       (setup === 'fullstack' && !options.frontend)
@@ -613,7 +633,7 @@ export async function preview(
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 26,
+    recipeVersion: 27,
     fullVerify: Boolean(options.fullVerify || fullstack),
     setupId: randomUUID(),
     projectName,
@@ -625,11 +645,13 @@ export async function preview(
     responses,
     posts,
     bearer,
+    admin,
     addons: [
       ...(selected.docs === 'none' ? [] : [selected.docs]),
       ...(responses === 'standard' ? ['standard-responses'] : []),
       ...(posts === 'yes' ? ['posts'] : []),
       ...(bearer === 'yes' ? ['bearer'] : []),
+      ...(admin === 'yes' ? ['admin'] : []),
     ],
     ...(fullstack ? { arch: 'monorepo', frontend } : {}),
     http,
@@ -652,8 +674,12 @@ export async function preview(
   if (auth === 'better-auth') {
     recipes.push('better-auth', 'better-auth-' + orm)
     if (bearer === 'yes') recipes.push('better-auth-bearer')
+    if (admin === 'yes') recipes.push('better-auth-admin')
     if (http === 'node') recipes.push('better-auth-node')
-    if (fullstack) recipes.push('better-auth-client', frontend + '-auth')
+    if (fullstack) {
+      recipes.push('better-auth-client', frontend + '-auth')
+      if (admin === 'yes') recipes.push('better-auth-admin-client')
+    }
   }
   const instructions = await Promise.all(
     recipes.map((id) =>
@@ -836,6 +862,9 @@ export async function resume(args: string[]) {
           ...(saved.recipeVersion >= 26 && saved.bearer === 'yes'
             ? ['bearer']
             : []),
+          ...(saved.recipeVersion >= 27 && saved.admin === 'yes'
+            ? ['admin']
+            : []),
         ]))) ||
     (saved.recipeVersion >= 16 &&
       !(saved.db === 'postgres'
@@ -844,6 +873,11 @@ export async function resume(args: string[]) {
           saved.db === 'none' &&
           saved.orm === 'none' &&
           saved.auth === 'none')) ||
+    (saved.recipeVersion >= 27 &&
+      !(
+        saved.admin === 'no' ||
+        (saved.admin === 'yes' && saved.auth === 'better-auth')
+      )) ||
     (saved.recipeVersion >= 26 &&
       !(
         saved.bearer === 'no' ||
@@ -860,7 +894,7 @@ export async function resume(args: string[]) {
     saved.projectName !== projectName ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24, 25, 26,
+      22, 23, 24, 25, 26, 27,
     ].includes(saved.recipeVersion) ||
     (saved.recipeVersion >= 10 &&
       (saved.arch === 'monorepo'

@@ -13,6 +13,7 @@ export function quickstart(
     prefix: string
     responses?: string
     posts?: boolean
+    admin?: boolean
     bearer?: boolean
   },
 ) {
@@ -87,6 +88,18 @@ export function quickstart(
       ...(routes?.bearer
         ? [
             'For API clients, read the set-auth-token response header after POST /api/auth/sign-in/email. Send its value as `Authorization: Bearer <token>` on GET /api/me. The browser continues to use its session cookie.',
+          ]
+        : []),
+      ...(routes?.admin
+        ? [
+            '### Grant the first admin role',
+            'Sign up normally and confirm the account ID belongs to the intended administrator. In psql connected to the application database, run the following once with that ID.',
+            [
+              '```sql',
+              `UPDATE "user" SET role = 'admin' WHERE id = '<account-id>' RETURNING id;`,
+              '```',
+            ].join('\n'),
+            'Confirm one account was updated, then sign in again. Its session can call GET /api/auth/admin/list-users. New accounts receive the user role.',
           ]
         : []),
       ...(routes?.posts

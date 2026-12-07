@@ -25,6 +25,8 @@ Agent-mode application routes use a global `/api` prefix. The public greeting is
 
 Agent mode offers Better Auth’s bearer plugin with `--bearer yes` (default `no`). API clients can use the sign-in response’s `set-auth-token` header to authenticate with `Authorization: Bearer <token>`. Browser sessions use cookies.
 
+With Better Auth, agent mode independently offers user administration via `--admin yes` (default `no`). The generated README shows how to grant the first admin role to an existing account. New signups receive the user role.
+
 PostgreSQL projects in agent mode can include a shared Posts CRUD example with `--posts yes` (default `no`). All five routes under `/api/posts` require a session when Better Auth is selected. With authentication disabled they are public.
 
 Agent mode offers `--responses native|standard`. Native Nest responses are the default. With `--responses standard`, JSON endpoints return `{ message, data }`, validation errors include field/message pairs, and health checks and Better Auth endpoints use their native formats. A signed-in user's email is at `data.email` on `GET /api/me`.

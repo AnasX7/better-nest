@@ -44,6 +44,12 @@
     "Drizzle migrations": "https://orm.drizzle.team/docs/migrations",
     "Drizzle Kit MCP": "https://orm.drizzle.team/docs/drizzle-kit-mcp"
   },
+  "better-auth-admin-client": {
+    "Better Auth admin client": "https://www.better-auth.com/docs/plugins/admin#installation"
+  },
+  "better-auth-admin": {
+    "Better Auth admin plugin": "https://www.better-auth.com/docs/plugins/admin"
+  },
   "better-auth-bearer": {
     "Better Auth bearer plugin": "https://www.better-auth.com/docs/plugins/bearer"
   },

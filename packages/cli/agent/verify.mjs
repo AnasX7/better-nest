@@ -149,6 +149,13 @@ function checkValidation(body) {
   }
 }
 
+function sessionCookie(response) {
+  return response.headers
+    .getSetCookie()
+    .map((header) => header.split(';')[0])
+    .join('; ')
+}
+
 async function checkSession(
   origin,
   meRoute,
@@ -187,10 +194,7 @@ async function checkSession(
         'Expected the native Better Auth user',
       )
     if (operation === 'sign-in') {
-      cookie = response.headers
-        .getSetCookie()
-        .map((header) => header.split(';')[0])
-        .join('; ')
+      cookie = sessionCookie(response)
       assert.ok(cookie, 'sign-in must issue a session cookie')
       const me = await request(meRoute, { headers: { cookie } })
       assert.equal(me.status, 200, 'authenticated GET ' + meRoute)
@@ -244,7 +248,59 @@ async function checkSession(
       }
     }
   }
-  return { email, cookie }
+  return { email, cookie, password }
+}
+
+async function checkAdmin(origin, enabled, session, query) {
+  const columns =
+    query(`SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public'
+    AND ((table_name = 'user' AND lower(replace(column_name, '_', '')) IN ('role', 'banned', 'banreason', 'banexpires'))
+      OR (table_name = 'session' AND lower(replace(column_name, '_', '')) = 'impersonatedby'))`)
+  assert.equal(
+    columns,
+    enabled ? '5' : '0',
+    'Admin migration must match the selection',
+  )
+  const listUsers = (cookie) =>
+    fetch(origin + '/api/auth/admin/list-users', {
+      headers: { cookie },
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    })
+  const before = await listUsers(session.cookie)
+  assert.equal(
+    before.status,
+    enabled ? 403 : 404,
+    'Admin list-users for a regular user',
+  )
+  if (!enabled) return
+
+  // checkSession generates this email for a single account in the disposable database.
+  const id = query(
+    `SELECT id FROM "user" WHERE email = '${session.email}' AND role = 'user'`,
+  )
+  assert.match(
+    id,
+    /^[a-zA-Z0-9_-]+$/,
+    'Expected a new account with the user role',
+  )
+  query(`UPDATE "user" SET role = 'admin' WHERE id = '${id}'`)
+  const login = await fetch(origin + '/api/auth/sign-in/email', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin },
+    body: JSON.stringify({ email: session.email, password: session.password }),
+    redirect: 'error',
+    signal: AbortSignal.timeout(5000),
+  })
+  assert.equal(login.status, 200, 'Sign in after granting the first admin role')
+  const after = await listUsers(sessionCookie(login))
+  assert.equal(after.status, 200, 'Admin list-users for a promoted account')
+  assert.ok(
+    (await after.json()).users.some(
+      (user) => user.id === id && user.role === 'admin',
+    ),
+    'Expected the promoted account in the admin user list',
+  )
 }
 
 async function checkPosts(origin, config, author, editor, query) {
@@ -449,8 +505,13 @@ async function verify() {
   if (
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24, 25, 26,
+      22, 23, 24, 25, 26, 27,
     ].includes(config.recipeVersion) ||
+    (config.recipeVersion >= 27 &&
+      !(
+        config.admin === 'no' ||
+        (config.admin === 'yes' && config.auth === 'better-auth')
+      )) ||
     (config.recipeVersion >= 26 &&
       !(
         config.bearer === 'no' ||
@@ -507,6 +568,8 @@ async function verify() {
         stack.addons.push('posts')
       if (config.recipeVersion >= 26 && config.bearer === 'yes')
         stack.addons.push('bearer')
+      if (config.recipeVersion >= 27 && config.admin === 'yes')
+        stack.addons.push('admin')
     }
     if (config.recipeVersion >= 4) {
       assert.ok(
@@ -1491,6 +1554,8 @@ async function exercise(config, manifest, focused = false) {
           )
       }
     }
+    const query = (sql) =>
+      docker(['exec', container, 'psql', '-U', 'postgres', '-Atc', sql])
     let session
     if (config.auth === 'better-auth') {
       session = await checkSession(
@@ -1500,6 +1565,8 @@ async function exercise(config, manifest, focused = false) {
         config.bearer,
         origin,
       )
+      if (config.recipeVersion >= 27)
+        await checkAdmin(webOrigin, config.admin === 'yes', session, query)
       const rows = docker([
         'exec',
         container,
@@ -1519,9 +1586,7 @@ async function exercise(config, manifest, focused = false) {
         config.posts === 'yes' && session
           ? await checkSession(webOrigin, '/api/me', standard)
           : undefined
-      await checkPosts(origin, config, session, editor, (sql) =>
-        docker(['exec', container, 'psql', '-U', 'postgres', '-Atc', sql]),
-      )
+      await checkPosts(origin, config, session, editor, query)
     }
     if (config.recipeVersion >= 22)
       await checkApiDefaults(startScript, startEnv, greetingPath, standard)
