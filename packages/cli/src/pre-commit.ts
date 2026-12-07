@@ -9,10 +9,16 @@ export async function configurePreCommit(
   formatter: string,
   versions: { husky: string; 'lint-staged': string },
 ) {
-  const format = formatter + ' --write'
+  const format =
+    formatter === 'prettier'
+      ? 'prettier --write --ignore-unknown'
+      : 'oxfmt --write --no-error-on-unmatched-pattern'
   const tasks = {
-    '*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}': ['oxlint --fix', format],
-    '{*.md,*.css,package.json,tsconfig*.json}': format,
+    '*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}': [
+      'oxlint --fix --no-error-on-unmatched-pattern',
+      format,
+    ],
+    '!(*.{js,jsx,mjs,cjs,ts,tsx,mts,cts})': format,
   }
   const api = JSON.parse(
     await readFile(path.join(appDirs[0], 'package.json'), 'utf8'),

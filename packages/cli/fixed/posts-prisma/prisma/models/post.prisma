@@ -1,6 +1,7 @@
 model Post {
-  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  title String @db.VarChar(120)
+  id      String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  title   String @db.VarChar(120)
   content String
+
   @@map("posts")
 }

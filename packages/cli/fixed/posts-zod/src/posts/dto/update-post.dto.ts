@@ -1,5 +1,7 @@
 import { z } from 'zod'
+
 import { createPostSchema } from './create-post.dto.js'
+
 export const updatePostSchema = createPostSchema
   .partial()
   .refine(

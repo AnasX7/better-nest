@@ -1,5 +1,4 @@
 {{#if standard}}
-import { ResponseMessage } from './common/decorators/response-message.decorator.js'
 {{#if openapi}}
 import { ApiResponse } from '@nestjs/swagger'
 {{/if}}
@@ -13,6 +12,10 @@ import { z } from "zod";
 {{else}}
 import { IsOptional, IsString, Length } from "class-validator";
 {{/if}}
+
+{{#if standard}}
+import { ResponseMessage } from './common/decorators/response-message.decorator.js'
+{{/if}}
 import { AppService } from "./app.service.js";
 
 {{#if zod}}
@@ -21,7 +24,10 @@ const greeting = z.object({
 });
 {{else}}
 class GreetingQuery {
-  @IsOptional() @IsString() @Length(1, 80) name?: string;
+  @IsOptional()
+  @IsString()
+  @Length(1, 80)
+  name?: string;
 }
 {{/if}}
 

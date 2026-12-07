@@ -1,19 +1,19 @@
-{{#if openapi}}
-import { setupOpenApi } from "./common/openapi/setup-openapi.js";
-{{/if}}
-import { NestFactory } from "@nestjs/core";
-import { {{adapter}}Adapter } from "@nestjs/platform-{{http}}";
-import { AppModule } from "./app.module.js";
-import { ConfigService } from "@nestjs/config";
-import type { Env } from "./config/env.validation.js";
-
-import { Logger } from 'nestjs-pino'
-import { configureRouting } from './common/configure-routing.js'
+import { ConfigService } from '@nestjs/config'
+import { NestFactory } from '@nestjs/core'
+import { {{adapter}}Adapter } from '@nestjs/platform-{{http}}'
 {{#if fastify}}
 import fastifyHelmet from '@fastify/helmet'
 {{else}}
 import helmet from 'helmet'
 {{/if}}
+import { Logger } from 'nestjs-pino'
+
+import { AppModule } from './app.module.js'
+import { configureRouting } from './common/configure-routing.js'
+{{#if openapi}}
+import { setupOpenApi } from './common/openapi/setup-openapi.js'
+{{/if}}
+import type { Env } from './config/env.validation.js'
 
 async function bootstrap() {
   const adapter = new {{adapter}}Adapter()

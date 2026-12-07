@@ -2,11 +2,13 @@ import { Controller, Get, Inject, ServiceUnavailableException } from "@nestjs/co
 {{#if sessions}}
 import { AllowAnonymous } from "@thallesp/nestjs-better-auth";
 {{/if}}
-import { {{provider}} } from "../database/{{providerFile}}.js";
 
+import { {{provider}} } from "../database/{{providerFile}}.js";
 {{#if standard}}
 import { SkipTransform } from '../common/decorators/skip-transform.decorator.js'
+{{/if}}
 
+{{#if standard}}
 @SkipTransform()
 {{/if}}
 @Controller("health")

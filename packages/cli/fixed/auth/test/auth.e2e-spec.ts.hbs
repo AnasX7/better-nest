@@ -1,52 +1,89 @@
-import { start } from "./application.js";
-import { randomUUID } from "node:crypto";
-import { readCliEnv } from "../src/config/env.cli.js";
-it("signs up and authenticates a session cookie", async () => {
-  const app = await start();
-  try {
-    const url = await app.getUrl();
-    expect((await fetch(url + "/api/me")).status).toBe(401);
-    const email = randomUUID() + "@example.org";
-    const password = randomUUID();
-    for (const action of ["sign-up", "sign-in"]) {
-      const res = await fetch(url + "/api/auth/" + action + "/email", {
-        method: "POST",
-        headers: { origin: readCliEnv().BETTER_AUTH_URL, "content-type": "application/json" },
-        body: JSON.stringify({ email, name: "Test", password }),
-      });
-      expect(res.status).toBe(200);
+import { randomUUID } from 'node:crypto'
+
+import { readCliEnv } from '../src/config/env.cli.js'
+import { start } from './application.js'
+
+describe('Better Auth', () => {
+  const email = randomUUID() + '@example.org'
+  const password = randomUUID()
+  let app: Awaited<ReturnType<typeof start>>
+  let url: string
+  let signup: Response
+  let signin: Response
+
+  function authenticate(action: string) {
+    return fetch(url + '/api/auth/' + action + '/email', {
+      method: 'POST',
+      headers: { origin: readCliEnv().BETTER_AUTH_URL, 'content-type': 'application/json' },
+      body: JSON.stringify({ email, name: 'Test', password }),
+    })
+  }
+
+  function sessionCookie(response: Response) {
+    return response.headers.getSetCookie().map(value => value.split(';')[0]).join('; ')
+  }
+
+  beforeAll(async () => {
+    app = await start()
+    url = await app.getUrl()
+    signup = await authenticate('sign-up')
+    signin = await authenticate('sign-in')
+  })
+
+  afterAll(async () => {
+    await app?.close()
+  })
+
+  it('accepts session cookies from sign-up and sign-in', async () => {
+    const anonymous = await fetch(url + '/api/me')
+
+    expect(anonymous.status).toBe(401)
+    for (const response of [signup, signin]) {
+      const me = await fetch(url + '/api/me', { headers: { cookie: sessionCookie(response) } })
+
+      expect(response.status).toBe(200)
+      expect(me.status).toBe(200)
+      expect((await me.json()){{#if standard}}.data{{/if}}.email).toBe(email)
+    }
+  })
 {{#if bearer}}
-      if (action === "sign-in") {
-        const token = res.headers.get("set-auth-token");
-        expect(Boolean(token)).toBe(true);
-        const who = await fetch(url + "/api/me", { headers: { authorization: "Bearer " + token } });
-        expect(who.status).toBe(200);
-        expect((await who.json()){{#if standard}}.data{{/if}}.email).toBe(email);
-        const invalid = await fetch(url + "/api/me", {
-          headers: { authorization: "Bearer " + randomUUID() },
-        });
-        expect(invalid.status).toBe(401);
-      }
+
+  it('accepts the issued bearer token and rejects an invalid token', async () => {
+    const token = signin.headers.get('set-auth-token')
+    const request = (value: string | null) =>
+      fetch(url + '/api/me', { headers: { authorization: 'Bearer ' + value } })
+
+    const me = await request(token)
+    const invalid = await request(randomUUID())
+
+    expect(token).toBeTruthy()
+    expect(me.status).toBe(200)
+    expect((await me.json()){{#if standard}}.data{{/if}}.email).toBe(email)
+    expect(invalid.status).toBe(401)
+  })
 {{/if}}
-      const cookie = res.headers
-        .getSetCookie()
-        .map((value) => value.split(";")[0])
-        .join("; ");
 {{#if jwt}}
-      const issued = await fetch(url + '/api/auth/token', { headers: { cookie } })
-      expect(issued.status).toBe(200)
-      expect((await issued.json()).token.split('.')).toHaveLength(3)
-      const keys = await fetch(url + '/api/auth/jwks')
-      expect((await keys.json()).keys.length).toBeGreaterThan(0)
+
+  it('issues a session JWT and publishes the JWKS', async () => {
+    const cookie = sessionCookie(signin)
+
+    const issued = await fetch(url + '/api/auth/token', { headers: { cookie } })
+    const jwks = await fetch(url + '/api/auth/jwks')
+
+    expect(issued.status).toBe(200)
+    expect((await issued.json()).token.split('.')).toHaveLength(3)
+    expect(jwks.status).toBe(200)
+    expect((await jwks.json()).keys.length).toBeGreaterThan(0)
+  })
 {{/if}}
 {{#if admin}}
-      const users = await fetch(url + '/api/auth/admin/list-users', { headers: { cookie } })
-      expect(users.status).toBe(403)
+
+  it('denies admin access to an ordinary user', async () => {
+    const cookie = sessionCookie(signin)
+
+    const users = await fetch(url + '/api/auth/admin/list-users', { headers: { cookie } })
+
+    expect(users.status).toBe(403)
+  })
 {{/if}}
-      const me = await fetch(url + "/api/me", { headers: { cookie } });
-      expect((await me.json()){{#if standard}}.data{{/if}}.email).toBe(email);
-    }
-  } finally {
-    await app.close();
-  }
-});
+})

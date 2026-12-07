@@ -700,7 +700,7 @@ export async function preview(
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 31,
+    recipeVersion: 32,
     fullVerify: Boolean(options.fullVerify || fullstack),
     setupId: randomUUID(),
     projectName,
@@ -848,7 +848,7 @@ export async function preview(
         ]
       : []),
     '## Confirmed tooling and add-ons',
-    'Run package scripts and installs with the confirmed package manager. Make lint run Oxlint and use the selected formatter in each app. Remove previous linter packages, scripts and configs. Exclude generated schemas, routes, migrations and build outputs from formatting so regeneration stays reproducible. The final verifier runs format:check and lint before the production build.',
+    'Run package scripts and installs with the confirmed package manager. Make lint run Oxlint. Run the selected formatter from the project root after all generation, including documentation and configuration. Keep workspace scripts and staged formatting consistent with the root exclusions. The final verifier runs format:check and lint before the production build.',
     ...Object.entries(tooling).map(([key, choice]) => {
       const {
         label,
@@ -1052,7 +1052,7 @@ export async function resume(args: string[]) {
     saved.projectName !== projectName ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+      22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
     ].includes(saved.recipeVersion) ||
     (saved.recipeVersion >= 10 &&
       (saved.arch === 'monorepo'

@@ -1,8 +1,10 @@
 import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import { PrismaPg } from '@prisma/adapter-pg'
+
 import { PrismaClient } from './generated/client.js'
 import type { Env } from '../config/env.validation.js'
+
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleDestroy {
   constructor(
@@ -16,9 +18,11 @@ export class PrismaService extends PrismaClient implements OnModuleDestroy {
       }),
     })
   }
+
   async checkReadiness(): Promise<void> {
     await this.$queryRaw`SELECT 1`
   }
+
   async onModuleDestroy() {
     await this.$disconnect()
   }

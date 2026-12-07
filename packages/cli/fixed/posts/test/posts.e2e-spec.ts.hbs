@@ -1,15 +1,19 @@
-import { start } from "./application.js";
 {{#if sessions}}
 import { randomUUID } from "node:crypto";
+
 import { readCliEnv } from "../src/config/env.cli.js";
 {{/if}}
+import { start } from "./application.js";
+
 it("creates, reads, updates and deletes a persisted post", async () => {
   const app = await start();
   try {
     const url = await app.getUrl();
     const headers: Record<string, string> = { "content-type": "application/json" };
 {{#if sessions}}
+
     expect((await fetch(url + "/api/posts")).status).toBe(401);
+
     const signup = await fetch(url + "/api/auth/sign-up/email", {
       method: "POST",
       headers: { ...headers, origin: readCliEnv().BETTER_AUTH_URL },
@@ -19,28 +23,39 @@ it("creates, reads, updates and deletes a persisted post", async () => {
         password: randomUUID(),
       }),
     });
+
     expect(signup.status).toBe(200);
     headers.cookie = signup.headers
       .getSetCookie()
       .map((value) => value.split(";")[0])
       .join("; ");
 {{/if}}
+
     const request = (method: string, path: string, body?: unknown) =>
       fetch(url + "/api/posts" + path, { method, headers, body: JSON.stringify(body) });
+
     expect((await request("POST", "", { title: "", content: "example" })).status).toBe(400);
+
     const created = await request("POST", "", { title: "Test", content: "example" });
+
     expect(created.status).toBe(201);
+
     const post = (await created.json()){{#if standard}}.data{{/if}};
     const path = "/" + post.id;
+
     expect((await (await request("GET", path)).json()){{#if standard}}.data{{/if}}).toEqual(post);
     expect((await (await request("GET", "")).json()){{#if standard}}.data{{/if}}).toContainEqual(post);
+
     const updated = await request("PATCH", path, { title: "Edited" });
+
     expect((await updated.json()){{#if standard}}.data{{/if}}).toMatchObject({
       id: post.id,
       title: "Edited",
       content: "example",
     });
+
     const deleted = await request("DELETE", path);
+
     expect(deleted.status).toBe(204);
     expect(await deleted.text()).toBe("");
     expect((await request("GET", path)).status).toBe(404);

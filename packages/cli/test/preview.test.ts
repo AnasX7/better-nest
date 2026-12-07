@@ -5,6 +5,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  realpath,
   rename,
   rm,
   symlink,
@@ -40,6 +41,7 @@ else if (args.includes('create-next-app')) {
   if (args.includes('--use-pnpm')) fs.writeFileSync('apps/web/pnpm-workspace.yaml','allowBuilds: { sharp: false }')
   fs.writeFileSync('apps/web/package.json',JSON.stringify({name:'web',scripts:{dev:'next dev'},dependencies:{next:'16.4.6'}}))
 }
+else if (args[0] === 'exec' && args.some(arg => /^(oxfmt|prettier|prisma)@[0-9]/.test(arg))) process.exit(0)
 else if (args.includes('@nestjs/skills@latest') || args.includes('skills@latest')) process.exit(0)
 else {
   if (!args.includes('--package=@nestjs/cli@12.0.15') || !args.includes('--skip-install') || args.includes('--skip-tests')) process.exit(2)
@@ -91,7 +93,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 31,
+    recipeVersion: 32,
     hooks: 'no',
     docker: 'no',
     crossSubdomainCookies: 'no',
@@ -264,8 +266,10 @@ it.each([
       : ['.']) {
       const appPkg = await manifest(app)
       expect(Object.values(appPkg['lint-staged'])).toContainEqual([
-        'oxlint --fix',
-        formatter + ' --write',
+        'oxlint --fix --no-error-on-unmatched-pattern',
+        formatter === 'prettier'
+          ? 'prettier --write --ignore-unknown'
+          : 'oxfmt --write --no-error-on-unmatched-pattern',
       ])
       if (app !== '.') {
         expect(appPkg.devDependencies.husky).toBeUndefined()
@@ -311,9 +315,16 @@ it('commits the formatted index while preserving a partially staged file', async
   git('add', 'package.json', name)
   git('commit', '-qm', 'baseline')
   await writeFile(file, 'export const value={n:1};\n' + spacer)
-  git('add', name)
+  const skill = '.agents/skills/example/example.ts'
+  const vendorSource = 'export const vendor={value:1}\n'
+  await mkdir(path.join(cwd, path.dirname(skill)), { recursive: true })
+  await writeFile(path.join(cwd, skill), vendorSource)
+  await writeFile(path.join(cwd, 'compose.yaml'), 'services:   {}\n')
+  git('add', name, skill, 'compose.yaml')
   await appendFile(file, '// unstaged only\n')
   git('commit', '-qm', 'update')
+  expect(git('show', 'HEAD:' + skill)).toBe(vendorSource)
+  expect(git('show', 'HEAD:compose.yaml')).toBe('services: {}\n')
   const committed = git('show', 'HEAD:' + name)
   expect(committed).toContain('value = { n: 1 }')
   expect(committed).not.toContain('unstaged only')
@@ -647,7 +658,7 @@ it('keeps a failed manual finish recoverable and clears Git-ignored setup on ret
 })
 
 it('launches Codex in the target with the selected documentation MCP and handoff', async () => {
-  const root = await workspace()
+  const root = await realpath(await workspace())
   const bin = path.join(root, 'bin')
   await mkdir(bin)
   await writeFile(
@@ -1535,7 +1546,7 @@ it('carries full-stack tooling and API add-ons into the handoff and quickstart',
     'pnpm-workspace.yaml',
   )
   const api = JSON.parse(await read('custom/apps/api/package.json'))
-  expect(api.scripts['format:check']).toBe('prettier --check src test')
+  expect(api.scripts['format:check']).toBe('prettier --check .')
   const plan = await read('custom/.better-nest/BUILD.md')
   expect(plan).toContain('@SkipTransform()')
   expect(plan).toContain('body.data.email')
@@ -1941,6 +1952,8 @@ it.each([
       '--no-install',
       '--frontend',
       'tanstack-start',
+      '--validation',
+      'class-validator',
       '--orm',
       orm,
       '--auth',
@@ -1968,6 +1981,42 @@ it.each([
     const web = path.join(project, 'apps/web')
     const read = (dir: string, file: string) =>
       readFile(path.join(dir, file), 'utf8')
+    const app = await read(api, 'src/app.module.ts')
+    expect(
+      app.match(/from ['"]\.\/config\/env\.validation\.js['"]/g),
+    ).toHaveLength(1)
+    const main = await read(api, 'src/main.ts')
+    expect(main).toMatch(
+      /from ['"]nestjs-pino['"];?\n\nimport .*['"]\.\/app.module.js/,
+    )
+    const authTests = await read(api, 'test/auth.e2e-spec.ts')
+    expect(authTests.includes("it('accepts session cookies")).toBe(true)
+    expect(authTests.includes("it('accepts the issued bearer")).toBe(jwt)
+    expect(authTests.includes("it('issues a session JWT")).toBe(jwt)
+    expect(authTests.includes("it('denies admin access")).toBe(admin)
+    const rootPkg = JSON.parse(await read(project, 'package.json'))
+    expect(rootPkg.scripts['format:check']).toBe('oxfmt --check .')
+    if (posts) {
+      const service = await read(api, 'src/posts/posts.service.ts')
+      expect(service).toMatch(/constructor[^\n]+\{\}\n\n  (async )?create/)
+      expect(service).toMatch(/\n  }\n\n  list\(/)
+      for (const file of ['create', 'update']) {
+        const dto = await read(api, 'src/posts/dto/' + file + '-post.dto.ts')
+        expect(dto).toMatch(/@IsString\(\)\n  @Length\(1, 120\)\n  title/)
+        expect(dto).toMatch(/string;?\n\n  @/)
+      }
+      expect(await read(api, 'src/app.controller.ts')).toMatch(
+        /@IsOptional\(\)\n  @IsString\(\)\n  @Length\(1, 80\)\n  name/,
+      )
+      expect(await read(project, 'compose.yaml')).toContain(
+        '- -e\n        - >-\n',
+      )
+      if (orm === 'prisma') {
+        expect(await read(api, 'src/database/prisma.service.ts')).toMatch(
+          /\n  }\n\n  async checkReadiness/,
+        )
+      }
+    }
     const auth = await read(api, 'src/auth/auth.ts')
     expect(auth.includes('jwt({')).toBe(jwt)
     expect(auth.includes('bearer()')).toBe(jwt)

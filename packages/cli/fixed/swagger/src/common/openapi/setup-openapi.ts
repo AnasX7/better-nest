@@ -1,5 +1,6 @@
 import type { INestApplication } from '@nestjs/common'
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'
+
 export function setupOpenApi(app: INestApplication) {
   const doc = SwaggerModule.createDocument(
     app,

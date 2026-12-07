@@ -16,7 +16,15 @@ services:
     volumes:
       - data:/var/lib/postgresql/data
     healthcheck:
-      test: [CMD, pg_isready, -h, localhost, -U, postgres, -d, app]
+      test:
+        - CMD
+        - pg_isready
+        - -h
+        - localhost
+        - -U
+        - postgres
+        - -d
+        - app
       interval: 3s
       timeout: 3s
       retries: 20
@@ -54,7 +62,14 @@ services:
         condition: service_completed_successfully
 {{/if}}
     healthcheck:
-      test: [CMD, node, -e, "fetch('http://127.0.0.1:{{port}}/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      test:
+        - CMD
+        - node
+        - -e
+        - >-
+          fetch('http://127.0.0.1:{{port}}/health')
+            .then(response => process.exit(response.ok ? 0 : 1))
+            .catch(() => process.exit(1))
       interval: 5s
       timeout: 3s
       retries: 20

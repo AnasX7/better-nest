@@ -2,6 +2,7 @@
 import { randomBytes } from 'node:crypto';
 {{/if}}
 import { readFile, writeFile } from 'node:fs/promises';
+
 const example = await readFile(
   new URL('../.env.example', import.meta.url),
   'utf8',
