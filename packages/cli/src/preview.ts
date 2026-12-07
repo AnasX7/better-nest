@@ -373,61 +373,47 @@ export async function preview(
       ),
     )
   cli.addOption(
-    new Option(
-      '--responses <choice>',
-      'REST response format (agent mode)',
-    ).choices(responsesField.options.map((o) => o.value)),
+    new Option('--responses <choice>', 'REST response format').choices(
+      responsesField.options.map((o) => o.value),
+    ),
   )
   cli.addOption(
     new Option(
       '--posts <choice>',
-      postsField.message + ' (PostgreSQL, agent mode)',
+      postsField.message + ' (PostgreSQL)',
     ).choices(postsField.options.map((o) => o.value)),
   )
   cli.addOption(
-    new Option(
-      '--docker <choice>',
-      dockerField.message + ' (agent mode)',
-    ).choices(yesNoOptions.map((o) => o.value)),
+    new Option('--docker <choice>', dockerField.message).choices(
+      yesNoOptions.map((o) => o.value),
+    ),
   )
   cli.addOption(
-    new Option(
-      '--hooks <choice>',
-      hooksField.message + ' (agent mode)',
-    ).choices(yesNoOptions.map((o) => o.value)),
+    new Option('--hooks <choice>', hooksField.message).choices(
+      yesNoOptions.map((o) => o.value),
+    ),
   )
   const authPlugins = { bearer: bearerField, admin: adminField, jwt: jwtField }
   for (const [name, field] of Object.entries(authPlugins))
     cli.addOption(
       new Option(
         '--' + name + ' <choice>',
-        field.message + ' (Better Auth, agent mode)',
+        field.message + ' (Better Auth)',
       ).choices(field.options.map((o) => o.value)),
     )
   cli.addOption(
     new Option(
       '--cross-subdomain-cookies <choice>',
-      cookieSharingField.message + ' (Better Auth, agent mode)',
+      cookieSharingField.message + ' (Better Auth)',
     ).choices(yesNoOptions.map((o) => o.value)),
   )
   cli.parse(args, { from: 'user' })
   const options = cli.opts()
   const fixed = options.mode === 'fixed'
-  for (const name of Object.keys(authPlugins))
-    if (fixed && options[name])
-      throw new Error('--' + name + ' requires --mode agent.')
-  if (fixed && options.crossSubdomainCookies)
-    throw new Error('--cross-subdomain-cookies requires --mode agent.')
-  if (fixed && options.hooks) throw new Error('--hooks requires --mode agent.')
   if (!options.git && options.hooks === 'yes')
     throw new Error(
       '--hooks yes requires Git. Remove --no-git to enable hooks.',
     )
-  if (fixed && options.docker)
-    throw new Error('--docker requires --mode agent.')
-  if (fixed && options.posts) throw new Error('--posts requires --mode agent.')
-  if (fixed && options.responses)
-    throw new Error('--responses requires --mode agent.')
   if (fixed && (options.handoff || options.fullVerify))
     throw new Error('--handoff and --full-verify require --mode agent.')
   if (options.choicesJson) {
@@ -435,17 +421,15 @@ export async function preview(
       JSON.stringify(
         {
           projectName: { default: projectNameDefault },
-          fields: fixed
-            ? fields
-            : {
-                ...fields,
-                responses: responsesField,
-                posts: postsField,
-                docker: dockerField,
-                ...(options.git ? { hooks: hooksField } : {}),
-                ...authPlugins,
-                'cross-subdomain-cookies': cookieSharingField,
-              },
+          fields: {
+            ...fields,
+            responses: responsesField,
+            posts: postsField,
+            docker: dockerField,
+            ...(options.git ? { hooks: hooksField } : {}),
+            ...authPlugins,
+            'cross-subdomain-cookies': cookieSharingField,
+          },
           agent: { options: agentOptions },
           flags: {
             git: { default: true, disable: '--no-git' },
@@ -578,13 +562,13 @@ export async function preview(
       if (!options.yes && !options[key])
         selected[key] = await askChoice(toolFields[key], selected[key])
     }
-    if (!fixed && options.git && !options.yes && !options.hooks)
+    if (options.git && !options.yes && !options.hooks)
       hooks = await askChoice(hooksField, hooks)
-    if (!fixed && !options.yes && !options.docker)
+    if (!options.yes && !options.docker)
       docker = await askChoice(dockerField, docker)
-    if (!fixed && !options.yes && !options.responses)
+    if (!options.yes && !options.responses)
       responses = await askChoice(responsesField, responses)
-    if (!fixed && db === 'postgres' && !options.yes && !options.posts)
+    if (db === 'postgres' && !options.yes && !options.posts)
       posts = await askChoice(postsField, posts)
     if (auth !== 'better-auth') {
       if (options.bearer === 'yes')
@@ -598,7 +582,7 @@ export async function preview(
       if (options.crossSubdomainCookies === 'yes')
         throw new Error('Cross-subdomain cookies require Better Auth.')
       crossSubdomainCookies = 'no'
-    } else if (!fixed && !options.yes) {
+    } else if (!options.yes) {
       if (!options.bearer) bearer = await askChoice(bearerField, bearer)
       if (!options.admin) admin = await askChoice(adminField, admin)
       if (!options.jwt) jwt = await askChoice(jwtField, jwt)
@@ -637,10 +621,11 @@ export async function preview(
           selected.pm,
           'oxlint + ' + selected.formatter,
           'API docs: ' + selected.docs,
-          ...(fixed ? [] : ['Responses: ' + responses, 'Docker: ' + docker]),
-          ...(!fixed && options.git ? ['Pre-commit checks: ' + hooks] : []),
-          ...(!fixed && db === 'postgres' ? ['Shared Posts: ' + posts] : []),
-          ...(!fixed && auth === 'better-auth'
+          'Responses: ' + responses,
+          'Docker: ' + docker,
+          ...(options.git ? ['Pre-commit checks: ' + hooks] : []),
+          ...(db === 'postgres' ? ['Shared Posts: ' + posts] : []),
+          ...(auth === 'better-auth'
             ? [
                 'Bearer tokens: ' + bearer,
                 'User administration: ' + admin,
@@ -660,14 +645,13 @@ export async function preview(
       (!options.setup && !options.frontend) ||
       !options.http ||
       !options.db ||
-      (!fixed &&
-        (!options.responses ||
-          !options.docker ||
-          (options.git && !options.hooks) ||
-          (db === 'postgres' && !options.posts) ||
-          (auth === 'better-auth' &&
-            (!options.crossSubdomainCookies ||
-              Object.keys(authPlugins).some((name) => !options[name]))))) ||
+      !options.responses ||
+      !options.docker ||
+      (options.git && !options.hooks) ||
+      (db === 'postgres' && !options.posts) ||
+      (auth === 'better-auth' &&
+        (!options.crossSubdomainCookies ||
+          Object.keys(authPlugins).some((name) => !options[name]))) ||
       (db === 'postgres' && (!options.orm || !options.auth)) ||
       Object.keys(tooling).some((key) => !options[key]) ||
       (setup === 'fullstack' && !options.frontend)
@@ -687,6 +671,14 @@ export async function preview(
       projectName,
       fullstack,
       frontend,
+      responses,
+      posts: posts === 'yes',
+      bearer: bearer === 'yes',
+      admin: admin === 'yes',
+      jwt: jwt === 'yes',
+      crossSubdomainCookies: crossSubdomainCookies === 'yes',
+      docker: docker === 'yes',
+      hooks: hooks === 'yes',
       http,
       orm,
       auth,

@@ -320,16 +320,16 @@ it('commits the formatted index while preserving a partially staged file', async
   expect(await readFile(file, 'utf8')).toBe(committed + '// unstaged only\n')
 }, 15000)
 
-it('skips pre-commit checks with --no-git and keeps the opt-in out of fixed mode', async () => {
+it('skips pre-commit checks with --no-git in both modes', async () => {
   const root = await workspace()
   const fields = (...args: string[]) =>
     JSON.parse(run(root, '--choices-json', ...args).stdout).fields
   expect(fields().hooks).toMatchObject({ default: 'no', when: { git: true } })
   expect(fields('--no-git').hooks).toBeUndefined()
-  expect(fields('--mode', 'fixed').hooks).toBeUndefined()
-  expect(runCli(root, 'bad', '--hooks', 'yes', '--yes').stderr).toContain(
-    '--hooks requires --mode agent',
-  )
+  expect(fields('--mode', 'fixed').hooks).toEqual(fields().hooks)
+  expect(
+    runCli(root, 'bad', '--hooks', 'yes', '--no-git', '--yes').stderr,
+  ).toContain('--hooks yes requires Git')
   expect(
     run(root, 'bad', '--hooks', 'yes', '--no-git', '--yes').stderr,
   ).toContain('--hooks yes requires Git')
@@ -1768,7 +1768,11 @@ it('isolates fixed database-free layouts after generating PostgreSQL and Better 
         expect(await readFile(file, 'utf8'), file).not.toMatch(excluded)
     }
     const env = await readFile(path.join(project, api + '.env'), 'utf8')
-    expect(env.trim()).toBe(args.length ? 'API_PORT=3001' : 'PORT=3000')
+    expect(env.trim().split('\n')).toEqual([
+      args.length ? 'API_PORT=3001' : 'PORT=3000',
+      'RATE_LIMIT_MAX=100',
+      'RATE_LIMIT_TTL_MS=60000',
+    ])
     const pkg = JSON.parse(
       await readFile(path.join(project, api + 'package.json'), 'utf8'),
     )
@@ -1796,103 +1800,45 @@ it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling
   const agent = JSON.parse(
     runCli(root, '--mode', 'agent', '--choices-json').stdout,
   ).fields
-  expect(fixed.db).toEqual(agent.db)
-  expect(fixed.responses).toBeUndefined()
-  expect(agent.responses.default).toBe('native')
-  expect(fixed.posts).toBeUndefined()
-  expect(fixed.docker).toBeUndefined()
-  expect(runCli(root, 'bad', '--docker', 'yes', '--yes').stderr).toContain(
-    '--docker requires --mode agent',
-  )
-  expect(fixed['cross-subdomain-cookies']).toBeUndefined()
-  expect(
-    runCli(root, 'bad', '--cross-subdomain-cookies', 'yes', '--yes').stderr,
-  ).toContain('--cross-subdomain-cookies requires --mode agent')
-  for (const flags of [
-    ['--auth', 'none'],
-    ['--db', 'none'],
-  ])
+  expect(fixed).toEqual(agent)
+  expect(fixed.responses.default).toBe('native')
+  for (const mode of ['fixed', 'agent']) {
+    for (const flag of [
+      '--admin',
+      '--bearer',
+      '--jwt',
+      '--cross-subdomain-cookies',
+    ])
+      for (const unavailable of [
+        ['--auth', 'none'],
+        ['--db', 'none'],
+      ])
+        expect(
+          runCli(
+            root,
+            'bad',
+            '--mode',
+            mode,
+            flag,
+            'yes',
+            '--yes',
+            ...unavailable,
+          ).stderr,
+        ).toMatch(/requires? Better Auth/)
     expect(
       runCli(
         root,
         'bad',
         '--mode',
-        'agent',
-        '--cross-subdomain-cookies',
+        mode,
+        '--db',
+        'none',
+        '--posts',
         'yes',
         '--yes',
-        ...flags,
       ).stderr,
-    ).toContain('require Better Auth')
-  expect(fixed.jwt).toBeUndefined()
-  expect(runCli(root, 'bad', '--jwt', 'yes', '--yes').stderr).toContain(
-    '--jwt requires --mode agent',
-  )
-  for (const flags of [
-    ['--auth', 'none'],
-    ['--db', 'none'],
-  ])
-    expect(
-      runCli(root, 'bad', '--mode', 'agent', '--jwt', 'yes', '--yes', ...flags)
-        .stderr,
-    ).toContain('require Better Auth')
-  expect(fixed.admin).toBeUndefined()
-  expect(runCli(root, 'bad', '--admin', 'yes', '--yes').stderr).toContain(
-    '--admin requires --mode agent',
-  )
-  for (const flags of [
-    ['--auth', 'none'],
-    ['--db', 'none'],
-  ])
-    expect(
-      runCli(
-        root,
-        'bad',
-        '--mode',
-        'agent',
-        '--admin',
-        'yes',
-        '--yes',
-        ...flags,
-      ).stderr,
-    ).toContain('requires Better Auth')
-  expect(fixed.bearer).toBeUndefined()
-  expect(runCli(root, 'bad', '--bearer', 'yes', '--yes').stderr).toContain(
-    '--bearer requires --mode agent',
-  )
-  for (const flags of [
-    ['--auth', 'none'],
-    ['--db', 'none'],
-  ])
-    expect(
-      runCli(
-        root,
-        'bad',
-        '--mode',
-        'agent',
-        '--bearer',
-        'yes',
-        '--yes',
-        ...flags,
-      ).stderr,
-    ).toContain('require Better Auth')
-  expect(runCli(root, 'bad', '--posts', 'yes', '--yes').stderr).toContain(
-    '--posts requires --mode agent',
-  )
-  expect({
-    ...fixed,
-    docker: agent.docker,
-    hooks: agent.hooks,
-    responses: agent.responses,
-    posts: agent.posts,
-    bearer: agent.bearer,
-    admin: agent.admin,
-    jwt: agent.jwt,
-    'cross-subdomain-cookies': agent['cross-subdomain-cookies'],
-  }).toEqual(agent)
-  expect(
-    runCli(root, 'unsupported', '--responses', 'standard', '--yes').stderr,
-  ).toContain('--responses requires --mode agent.')
+    ).toMatch(/require.*PostgreSQL/)
+  }
   for (const [name, args] of [
     [
       'sessions',
@@ -1976,4 +1922,128 @@ it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling
   const failed = runCli(root, 'plain', '--mode', 'fixed', '--yes')
   expect(failed.status).toBe(1)
   expect(failed.stderr).toContain('empty project directory')
+})
+
+it.each([
+  { orm: 'drizzle', admin: true, jwt: false, posts: true },
+  { orm: 'drizzle', admin: false, jwt: true, posts: false },
+  { orm: 'prisma', admin: true, jwt: true, posts: true },
+  { orm: 'prisma', admin: false, jwt: false, posts: false },
+])(
+  'renders only the selected fixed integrations for $orm admin=$admin jwt=$jwt posts=$posts',
+  async ({ orm, admin, jwt, posts }) => {
+    const root = await workspace()
+    const toggle = (value: boolean) => (value ? 'yes' : 'no')
+    const result = runCli(
+      root,
+      'demo',
+      '--yes',
+      '--no-install',
+      '--frontend',
+      'tanstack-start',
+      '--orm',
+      orm,
+      '--auth',
+      'better-auth',
+      '--bearer',
+      toggle(jwt),
+      '--admin',
+      toggle(admin),
+      '--jwt',
+      toggle(jwt),
+      '--cross-subdomain-cookies',
+      toggle(admin),
+      '--posts',
+      toggle(posts),
+      '--responses',
+      posts ? 'standard' : 'native',
+      '--docker',
+      toggle(posts),
+      '--hooks',
+      toggle(posts),
+    )
+    expect(result.status, result.stderr).toBe(0)
+    const project = path.join(root, 'demo')
+    const api = path.join(project, 'apps/api')
+    const web = path.join(project, 'apps/web')
+    const read = (dir: string, file: string) =>
+      readFile(path.join(dir, file), 'utf8')
+    const auth = await read(api, 'src/auth/auth.ts')
+    expect(auth.includes('jwt({')).toBe(jwt)
+    expect(auth.includes('bearer()')).toBe(jwt)
+    expect(auth.includes('admin()')).toBe(admin)
+    expect(auth.includes('crossSubDomainCookies')).toBe(admin)
+    const client = await read(web, 'src/lib/auth-client.ts')
+    expect(client.includes('jwtClient()')).toBe(jwt)
+    expect(client.includes('adminClient()')).toBe(admin)
+    expect((await readdir(path.join(api, 'src'))).includes('posts')).toBe(posts)
+    expect(
+      (await read(api, 'src/app.module.ts')).includes('TransformInterceptor'),
+    ).toBe(posts)
+    expect(
+      (await readdir(path.join(web, 'src/routes'))).includes(
+        'api.posts.$id.ts',
+      ),
+    ).toBe(posts)
+    if (orm === 'drizzle') {
+      const { tables } = JSON.parse(
+        await read(api, 'drizzle/meta/0000_snapshot.json'),
+      )
+      expect(Boolean(tables['public.user'].columns.role)).toBe(admin)
+      expect(Boolean(tables['public.jwks'])).toBe(jwt)
+      expect(Boolean(tables['public.posts'])).toBe(posts)
+    } else {
+      const models = await read(api, 'prisma/models/auth.prisma')
+      expect(models.includes('impersonatedBy')).toBe(admin)
+      expect(models.includes('model Jwks')).toBe(jwt)
+      expect(
+        (await readdir(path.join(api, 'prisma/models'))).includes(
+          'post.prisma',
+        ),
+      ).toBe(posts)
+    }
+    const files = await readdir(project)
+    expect(files.includes('.husky')).toBe(posts)
+    expect(files.includes('compose.yaml')).toBe(posts)
+    if (posts) {
+      expect(await read(project, 'compose.yaml')).toContain(
+        'condition: service_completed_successfully',
+      )
+      expect(await read(api, 'Dockerfile')).toContain(
+        'npm ci --omit=dev --workspace @app/api',
+      )
+      expect(await read(web, 'Dockerfile')).toContain(
+        '.output/server/index.mjs',
+      )
+      expect(await read(project, '.husky/pre-commit')).toContain(
+        'npm run lint:staged',
+      )
+    }
+  },
+)
+
+it('renders a public Posts migration without any auth tables', async () => {
+  const root = await workspace()
+  const result = runCli(
+    root,
+    'public-api',
+    '--yes',
+    '--no-install',
+    '--no-git',
+    '--orm',
+    'drizzle',
+    '--auth',
+    'none',
+    '--posts',
+    'yes',
+  )
+  expect(result.status, result.stderr).toBe(0)
+  const dir = path.join(root, 'public-api/drizzle')
+  const snapshot = JSON.parse(
+    await readFile(path.join(dir, 'meta/0000_snapshot.json'), 'utf8'),
+  )
+  expect(Object.keys(snapshot.tables)).toEqual(['public.posts'])
+  expect(snapshot._meta.tables).toEqual({})
+  const sql = await readFile(path.join(dir, '0000_baseline.sql'), 'utf8')
+  expect(sql.match(/CREATE TABLE "[^"]+"/g)).toEqual(['CREATE TABLE "posts"'])
 })

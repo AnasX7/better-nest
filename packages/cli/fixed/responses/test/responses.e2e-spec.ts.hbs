@@ -1,0 +1,83 @@
+{{#if sessions}}
+import { AllowAnonymous } from '@thallesp/nestjs-better-auth'
+{{/if}}
+import { Test } from "@nestjs/testing";
+import { BadRequestException, Controller, Get, HttpCode, StreamableFile } from "@nestjs/common";
+import { AppModule } from "../src/app.module.js";
+import { SkipTransform } from "../src/common/decorators/skip-transform.decorator.js";
+import { configureRouting } from "../src/common/configure-routing.js";
+import { {{adapter}}Adapter } from "@nestjs/platform-{{http}}";
+
+{{#if sessions}}
+@AllowAnonymous()
+{{/if}}
+@Controller("responses")
+class ResponseExamples {
+  @Get("validation") validation() {
+    throw new BadRequestException({
+      message: "Invalid query parameters",
+      errors: [{ field: "name", message: "Name is required" }],
+    });
+  }
+  @Get("ordinary") ordinary() {
+    throw new BadRequestException("Validation failed");
+  }
+  @Get("error") error() {
+    throw new Error("private-marker");
+  }
+  @Get("empty") @HttpCode(204) empty() {
+    return;
+  }
+  @Get("file") file() {
+    return new StreamableFile(Buffer.from("sample bytes"), {
+      type: "text/plain",
+      disposition: 'attachment; filename="trial.txt"',
+    });
+  }
+  @SkipTransform() @Get("raw") raw() {
+    return { payload: "raw" };
+  }
+  @Get("default") defaultValue() {
+    return 7;
+  }
+}
+it("preserves native responses and formats ordinary results and exceptions", async () => {
+  const mod = await Test.createTestingModule({
+    imports: [AppModule],
+    controllers: [ResponseExamples],
+  }).compile();
+  const app = mod.createNestApplication(new {{adapter}}Adapter(){{#if sessions}}, { bodyParser: false }{{/if}});
+  configureRouting(app);
+  try {
+    await app.listen(0, "127.0.0.1");
+    const request = (url: string) =>
+      fetch(
+        (app.getHttpServer().address() &&
+          "http://127.0.0.1:" + app.getHttpServer().address().port) +
+          "/api/responses/" +
+          url,
+      );
+    const validation = await request("validation");
+    expect(validation.status).toBe(400);
+    expect(await validation.json()).toEqual({
+      message: "Invalid query parameters",
+      errors: [{ field: "name", message: "Name is required" }],
+    });
+    const ordinary = await request("ordinary");
+    expect(ordinary.status).toBe(400);
+    expect(await ordinary.json()).toEqual({ message: "Validation failed" });
+    const error = await request("error");
+    expect(error.status).toBe(500);
+    expect(await error.json()).toEqual({ message: "Internal server error" });
+    const empty = await request("empty");
+    expect(empty.status).toBe(204);
+    expect(await empty.text()).toBe("");
+    const file = await request("file");
+    expect(file.headers.get("content-disposition")).toContain("trial.txt");
+    expect(await file.text()).toBe("sample bytes");
+    expect(await (await request("raw")).json()).toEqual({ payload: "raw" });
+    expect(await (await request("default")).json()).toEqual({ message: "OK", data: 7 });
+  } finally {
+    await app.close();
+  }
+});

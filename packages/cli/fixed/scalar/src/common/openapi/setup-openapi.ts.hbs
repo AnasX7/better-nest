@@ -1,6 +1,8 @@
+import { randomBytes } from "node:crypto";
+import type { ServerResponse, IncomingMessage } from "node:http";
+import { apiReference } from "@scalar/nestjs-api-reference";
 import type { INestApplication } from "@nestjs/common";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
-import { apiReference } from "@scalar/nestjs-api-reference";
 export function setupOpenApi(app: INestApplication) {
   const doc = SwaggerModule.createDocument(
     app,
@@ -11,5 +13,19 @@ export function setupOpenApi(app: INestApplication) {
     raw: ["json"],
     jsonDocumentUrl: "/openapi.json",
   });
-  app.use("/docs", apiReference({ url: "/openapi.json"{{#unless express}}, withFastify: true{{/unless}} }));
+  app.use("/docs", (req: IncomingMessage, res: ServerResponse) => {
+    const nonce = randomBytes(18).toString("base64");
+    const policy = String(
+      res.getHeader("content-security-policy") ??
+        "default-src 'self';object-src 'none';base-uri 'self';frame-ancestors 'self';style-src 'self' 'unsafe-inline'",
+    );
+    res.setHeader(
+      "Content-Security-Policy",
+      policy.replace(/(?:^|;)script-src [^;]*/, "") + ";script-src 'self' 'nonce-" + nonce + "'",
+    );
+    apiReference({ url: "/openapi.json", nonce, withFastify: true, withDefaultFonts: false })(
+      req as never,
+      res as never,
+    );
+  });
 }

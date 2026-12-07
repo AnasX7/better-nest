@@ -1,4 +1,4 @@
-{{#if sessions}}
+{{#if randomEnv}}
 import { randomBytes } from 'node:crypto';
 {{/if}}
 import { readFile, writeFile } from 'node:fs/promises';
@@ -6,14 +6,14 @@ const example = await readFile(
   new URL('../.env.example', import.meta.url),
   'utf8',
 );
+const local = example
 {{#if sessions}}
-const local = example.replace(
-  /^BETTER_AUTH_SECRET=$/m,
-  'BETTER_AUTH_SECRET=' + randomBytes(48).toString('base64url'),
-);
-{{else}}
-const local = example;
+  .replace(/^BETTER_AUTH_SECRET=$/m, 'BETTER_AUTH_SECRET=' + randomBytes(48).toString('base64url'))
 {{/if}}
+{{#if dockerDb}}
+  .replace(/^POSTGRES_PASSWORD=$/m, 'POSTGRES_PASSWORD=' + randomBytes(24).toString('hex'))
+{{/if}}
+;
 try {
   await writeFile(new URL('../.env', import.meta.url), local, {
     flag: 'wx',

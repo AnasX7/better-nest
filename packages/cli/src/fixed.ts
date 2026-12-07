@@ -11,6 +11,7 @@ import {
 } from 'node:fs/promises'
 import path from 'node:path'
 import Handlebars from 'handlebars'
+import { configurePreCommit } from './pre-commit'
 import { configureFullstack } from './fullstack-scaffold'
 import {
   installProjectSkills,
@@ -18,6 +19,7 @@ import {
   type Client,
   type Servers,
 } from './agent-tools'
+import { lockfileFor, frozenInstall } from '../agent/package-manager.mjs'
 import { quickstart } from './quickstart'
 
 interface FixedStack {
@@ -26,6 +28,14 @@ interface FixedStack {
   frontend: string
   http: string
   orm: string
+  posts: boolean
+  responses: string
+  bearer: boolean
+  admin: boolean
+  jwt: boolean
+  crossSubdomainCookies: boolean
+  hooks: boolean
+  docker: boolean
   auth: string
   agent: Client
   servers: Servers
@@ -51,7 +61,8 @@ async function render(
       dest,
       entry.name
         .replace(/\.hbs$/, '')
-        .replace(/^env\.example$/, '.env.example'),
+        .replace(/^env\.example$/, '.env.example')
+        .replace(/^dockerignore$/, '.dockerignore'),
     )
     if (entry.isDirectory()) await render(input, output, context)
     else if (entry.name.endsWith('.hbs')) {
@@ -73,6 +84,19 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
   const openapi = stack.docs !== 'none'
   const zod = stack.validation === 'zod'
   const context = {
+    posts: stack.posts,
+    admin: stack.admin,
+    jwt: stack.jwt,
+    bearer: stack.bearer,
+    crossSubdomainCookies: stack.crossSubdomainCookies,
+    hooks: stack.hooks,
+    docker: stack.docker,
+    dockerDb: stack.docker && postgres,
+    randomEnv: sessions || (stack.docker && postgres),
+    standard: stack.responses === 'standard',
+    fastify: http === 'fastify',
+    plugins: stack.admin || stack.bearer || stack.jwt,
+    clientPlugins: stack.admin || stack.jwt,
     sessions,
     postgres,
     prisma,
@@ -125,6 +149,10 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
       ...(postgres
         ? ['postgres', stack.orm, stack.orm + '-' + authVariant]
         : ['no-database']),
+      ...(stack.responses === 'standard' ? ['responses'] : []),
+      ...(stack.posts
+        ? ['posts', 'posts-' + stack.orm, 'posts-' + stack.validation]
+        : []),
       ...(sessions ? ['auth'] : []),
       ...(openapi ? [stack.docs] : []),
     ])
@@ -172,6 +200,11 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
         '@nestjs/core',
         '@nestjs/config',
         '@nestjs/platform-' + http,
+        'nestjs-pino',
+        'pino',
+        'pino-http',
+        '@nestjs/throttler',
+        http === 'fastify' ? '@fastify/helmet' : 'helmet',
         'reflect-metadata',
         'rxjs',
         'zod',
@@ -213,7 +246,13 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
     }
     await json(api, 'package.json', pkg)
     if (fullstack) {
-      for (const layer of [stack.frontend, stack.frontend + '-' + authVariant])
+      for (const layer of [
+        stack.frontend,
+        stack.frontend + '-' + authVariant,
+        ...(sessions ? ['web-auth'] : []),
+        ...(start && stack.posts ? ['tanstack-start-posts'] : []),
+        ...(start && openapi ? ['tanstack-start-docs'] : []),
+      ])
         await render(path.join(templates, layer), web, context)
       await json(web, 'package.json', {
         name: '@app/web',
@@ -251,8 +290,59 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
         sessions,
         start,
         pm,
-        { mode: 'fixed', prismaBuild: prisma, postgres },
+        {
+          mode: 'fixed',
+          prismaBuild: prisma,
+          postgres,
+          apiEnv: [
+            'NODE_ENV',
+            'RATE_LIMIT_MAX',
+            'RATE_LIMIT_TTL_MS',
+            ...(openapi ? ['ENABLE_DOCS'] : []),
+            ...(stack.crossSubdomainCookies
+              ? ['BETTER_AUTH_COOKIE_DOMAIN', 'BETTER_AUTH_TRUSTED_ORIGINS']
+              : []),
+          ],
+        },
       )
+    }
+    if (stack.docker) {
+      const docker = {
+        ...context,
+        pm,
+        manager,
+        pnpm: pm === 'pnpm',
+        lockfile: lockfileFor(pm),
+        cacheDir: {
+          npm: '/root/.npm',
+          pnpm: '/pnpm/store',
+          bun: '/root/.bun/install/cache',
+        }[pm]!,
+      }
+      await render(path.join(templates, 'compose'), stage, docker)
+      for (const dir of fullstack ? [api, web] : [api]) {
+        const app = dir === web ? 'web' : 'api'
+        const scope = {
+          npm: ' --workspace @app/' + app,
+          pnpm: ' --filter @app/' + app + '...',
+          bun: ' --filter @app/' + app,
+        }[pm]
+        const selection = fullstack ? scope : ''
+        await render(path.join(templates, 'docker-image'), dir, {
+          ...docker,
+          install: frozenInstall(pm) + selection,
+          prodInstall:
+            frozenInstall(pm) +
+            (pm === 'npm' ? ' --omit=dev' : ' --production') +
+            selection,
+          webImage: dir === web,
+          apiImage: dir === api,
+          migrate: postgres && dir === api,
+          prismaBuild: prisma && dir === api,
+          nitro: start && dir === web,
+          workdir: fullstack ? '/app/apps/' + app : '/app',
+        })
+      }
     }
     for (const dir of fullstack ? [api, web] : [api]) {
       const ignore =
@@ -297,7 +387,16 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
     )
     await writeFile(
       path.join(stage, 'README.md'),
-      quickstart(projectName, fullstack, sessions, start, pm, postgres),
+      quickstart(
+        projectName,
+        fullstack,
+        sessions,
+        start,
+        pm,
+        postgres,
+        stack.docs,
+        { ...stack, prefix: '/api' },
+      ),
     )
     const servers = { ...stack.servers }
     if (prisma) {
@@ -327,6 +426,15 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
       servers.prisma = { command: pm, args }
     }
     await writeProjectMcp(stage, stack.agent, servers)
+    if (stack.git) run('git', ['init', '--quiet'])
+    if (stack.hooks)
+      await configurePreCommit(
+        stage,
+        fullstack ? [api, web] : [api],
+        pm,
+        formatter,
+        { husky: versions.husky, 'lint-staged': versions['lint-staged'] },
+      )
     run(pm, [
       'install',
       ...(stack.install
@@ -358,7 +466,6 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
       for (const dir of fullstack ? [api, web] : [api])
         run(pm, ['run', 'format'], dir)
     }
-    if (stack.git) run('git', ['init', '--quiet'])
     await rename(stage, target)
     console.log(
       'Created ' +

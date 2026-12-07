@@ -4,6 +4,11 @@ import { AllowAnonymous } from "@thallesp/nestjs-better-auth";
 {{/if}}
 import { {{provider}} } from "../database/{{providerFile}}.js";
 
+{{#if standard}}
+import { SkipTransform } from '../common/decorators/skip-transform.decorator.js'
+
+@SkipTransform()
+{{/if}}
 @Controller("health")
 export class HealthController {
   constructor(@Inject({{provider}}) private readonly database: {{provider}}) {}

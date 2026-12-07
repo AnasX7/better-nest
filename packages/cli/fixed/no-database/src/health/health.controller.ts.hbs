@@ -1,0 +1,14 @@
+import { Controller, Get } from '@nestjs/common'
+
+{{#if standard}}
+import { SkipTransform } from '../common/decorators/skip-transform.decorator.js'
+
+@SkipTransform()
+{{/if}}
+@Controller('health')
+export class HealthController {
+  @Get()
+  health() {
+    return { status: 'ok' }
+  }
+}

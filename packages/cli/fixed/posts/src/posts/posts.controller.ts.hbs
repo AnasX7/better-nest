@@ -1,0 +1,61 @@
+import {
+{{#unless zod}}
+  BadRequestException,
+{{/unless}}
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+} from '@nestjs/common'
+{{#if zod}}
+import { createPostSchema, type CreatePostDto } from './dto/create-post.dto.js'
+import { updatePostSchema, type UpdatePostDto } from './dto/update-post.dto.js'
+{{else}}
+import { CreatePostDto } from './dto/create-post.dto.js'
+import { UpdatePostDto } from './dto/update-post.dto.js'
+{{/if}}
+import { PostsService } from './posts.service.js'
+
+@Controller('posts')
+export class PostsController {
+  constructor(@Inject(PostsService) private readonly posts: PostsService) {}
+
+  @Post()
+  create(@Body({{#if zod}}{ schema: createPostSchema }{{/if}}) dto: CreatePostDto) {
+    return this.posts.create(dto)
+  }
+
+  @Get()
+  list() {
+    return this.posts.list()
+  }
+
+  @Get(':id')
+  findOne(@Param('id', ParseUUIDPipe) id: string) {
+    return this.posts.findOne(id)
+  }
+
+  @Patch(':id')
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body({{#if zod}}{ schema: updatePostSchema }{{/if}}) dto: UpdatePostDto,
+  ) {
+{{#unless zod}}
+    if (dto.title === undefined && dto.content === undefined)
+      throw new BadRequestException('Provide at least one field')
+{{/unless}}
+    return this.posts.update(id, dto)
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  async remove(@Param('id', ParseUUIDPipe) id: string) {
+    await this.posts.remove(id)
+  }
+}

@@ -7,13 +7,30 @@ import { AppModule } from "./app.module.js";
 import { ConfigService } from "@nestjs/config";
 import type { Env } from "./config/env.validation.js";
 
+import { Logger } from 'nestjs-pino'
+import { configureRouting } from './common/configure-routing.js'
+{{#if fastify}}
+import fastifyHelmet from '@fastify/helmet'
+{{else}}
+import helmet from 'helmet'
+{{/if}}
+
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule, new {{adapter}}Adapter(){{#if sessions}}, { bodyParser: false }{{/if}});
+  const adapter = new {{adapter}}Adapter()
+{{#if fastify}}
+  await adapter.getInstance().register(fastifyHelmet)
+{{/if}}
+  const app = await NestFactory.create(AppModule, adapter, { bufferLogs: true{{#if sessions}}, bodyParser: false{{/if}} })
+  app.useLogger(app.get(Logger))
+{{#unless fastify}}
+  app.use(helmet())
+{{/unless}}
+  configureRouting(app)
+  const env = app.get<ConfigService<{ env: Env }, true>>(ConfigService).get('env', {infer: true})
 {{#if openapi}}
-  setupOpenApi(app);
+  if (env.NODE_ENV !== 'production' || env.ENABLE_DOCS) setupOpenApi(app);
 {{/if}}
   app.enableShutdownHooks();
-  const config = app.get<ConfigService<{ env: Env }, true>>(ConfigService);
-  await app.listen(config.get("env", { infer: true }).PORT, "0.0.0.0");
+  await app.listen(env.PORT, "0.0.0.0");
 }
 await bootstrap();
