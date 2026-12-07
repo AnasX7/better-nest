@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { version } from '../package.json'
 import { httpOptions } from './http-adapters'
 import { preview, resume, verify } from './preview'
 import { skill } from './skill'
@@ -120,7 +121,7 @@ async function main() {
     .option('--install', 'Install dependencies')
     .option('--no-install', 'Skip dependency installation')
     .option('-y, --yes', 'Skip prompts and use defaults')
-    .version('0.5.0')
+    .version(version)
 
   program.parse()
 

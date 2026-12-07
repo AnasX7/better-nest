@@ -40,7 +40,12 @@ jobs:
       - name: Build packages
         run: bun run build
 
+      - name: Read package version
+        id: package
+        run: echo "version=$(node -p "require('./packages/cli/package.json').version")" >> "$GITHUB_OUTPUT"
+
       - name: Check NPM_TOKEN Secret
+        if: ${{ !contains(steps.package.outputs.version, '-') }}
         id: check-token
         run: |
           if [ -z "${{ secrets.NPM_TOKEN }}" ]; then

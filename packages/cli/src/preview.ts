@@ -1,3 +1,4 @@
+import { version } from '../package.json'
 import { randomUUID } from 'node:crypto'
 import { spawnSync } from 'node:child_process'
 import {
@@ -344,7 +345,7 @@ export async function preview(
       '\nCommands: bn skill install codex, bn resume <name>, bn verify, bn legacy <name>',
     )
     .argument('[projectName]')
-    .version('0.5.0')
+    .version(version)
     .addOption(
       new Option('--mode <mode>', 'Use bundled templates or an agent')
         .choices(['fixed', 'agent'])

@@ -7,6 +7,23 @@ The ultimate CLI tool for scaffolding modern, production-ready NestJS applicatio
 
 ---
 
+## Try v2.0.0-rc.1
+
+Use Node.js 24 LTS. To try the fixed templates once, run:
+
+```sh
+npx create-better-nest@2.0.0-rc.1 my-app
+```
+
+For the Codex app, install the CLI and skill:
+
+```sh
+npm install --global create-better-nest@2.0.0-rc.1
+bn skill install codex
+```
+
+Open a Codex chat in the parent folder of your new project and select `/better-nest`. The skill presents the CLI choices and starts agent mode after your review. The npm `rc` tag tracks release candidates.
+
 ## Scaffold modes
 
 `bn my-app` and `bn new my-app` use fixed templates bundled with the CLI. Use `bn my-app --mode agent` to build with official initializers and an agent. The Codex skill selects agent mode automatically. The existing `bn preview my-app` command also selects agent mode.

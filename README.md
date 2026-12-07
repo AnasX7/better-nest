@@ -5,20 +5,22 @@
 
 Scaffold a NestJS API or a full-stack Turborepo using bundled templates or a coding agent.
 
-If you are looking to **scaffold a project**, run:
+## Try v2.0.0-rc.1
 
-```bash
-# Using Bun (recommended)
-bun create better-nest@latest
+Use Node.js 24 LTS. To try the fixed templates once, run:
 
-# Using pnpm
-pnpm create better-nest@latest
-
-# Using npm
-npx create-better-nest@latest
+```sh
+npx create-better-nest@2.0.0-rc.1 my-app
 ```
 
----
+For the Codex app, install the CLI and skill:
+
+```sh
+npm install --global create-better-nest@2.0.0-rc.1
+bn skill install codex
+```
+
+Open a Codex chat in the parent folder of your new project and select `/better-nest`. The skill presents the CLI choices and starts agent mode after your review. The npm `rc` tag tracks release candidates.
 
 ## Scaffold modes
 
@@ -288,3 +290,17 @@ Contributions are warmly welcomed! Whether you are reporting a bug, proposing an
 ## 📄 License
 
 This project is licensed under the [MIT License](LICENSE).
+
+## Release candidate checks
+
+From the repository root, run the following on Linux or macOS with Node 24, Bun, and Docker. The smoke test installs the packed CLI in a temporary directory, compares the two choice catalogs, signs in through the Next.js proxy after applying Prisma migrations, then starts a fresh standalone API after stopping PostgreSQL.
+
+```sh
+bun install --frozen-lockfile
+bun run build
+pack_dir=$(mktemp -d)
+npm pack --workspace create-better-nest --pack-destination "$pack_dir"
+node scripts/check-release.mjs "$pack_dir"/*.tgz
+```
+
+The Release candidate workflow runs the smoke test on release PRs. A version-matched RC tag on a commit in `main` runs it again and publishes the tested tarball to npm under `rc`. For npm trusted publishing, configure the GitHub Actions publisher for `AnasX7/better-nest` and workflow `release-candidate.yml`. The workflow also accepts the existing `NPM_TOKEN` repository secret.
