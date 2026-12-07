@@ -25,6 +25,7 @@ import {
 } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
 import { parseEnv } from 'node:util'
 import path from 'node:path'
 import { createServer } from 'node:net'
@@ -249,6 +250,97 @@ async function checkSession(
     }
   }
   return { email, cookie, password }
+}
+
+async function checkJwt(origin, enabled, session, query, apiOrigin = origin) {
+  const get = (route, cookie, target = origin) =>
+    fetch(target + '/api/auth/' + route, {
+      headers: cookie ? { cookie } : {},
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    })
+  assert.equal(
+    query("SELECT to_regclass('public.jwks') IS NOT NULL"),
+    enabled ? 't' : 'f',
+    'JWT migration must match the selection',
+  )
+  const keys = await get('jwks')
+  const issued = await get('token', session.cookie)
+  assert.equal(keys.status, enabled ? 200 : 404, 'Public JWKS endpoint')
+  assert.equal(
+    issued.status,
+    enabled ? 200 : 404,
+    'Session-authenticated JWT endpoint',
+  )
+  if (!enabled) return
+  assert.equal(
+    (await get('token')).status,
+    401,
+    'JWT issuance requires a session',
+  )
+  const identity = await get('get-session', session.cookie, apiOrigin)
+  assert.equal(identity.status, 200)
+  assert.ok(
+    !identity.headers.has('set-auth-jwt'),
+    'Issue JWTs only on explicit request',
+  )
+  const { user } = await identity.json()
+  assert.equal(user.email, session.email)
+  const jwks = await keys.json()
+  assert.ok(
+    jwks.keys.length > 0 &&
+      jwks.keys.every(
+        (key) =>
+          ['OKP', 'EC', 'RSA'].includes(key.kty) &&
+          !['d', 'k', 'p', 'q', 'dp', 'dq', 'qi', 'oth'].some(
+            (name) => name in key,
+          ),
+      ),
+    'JWKS must contain only public asymmetric keys',
+  )
+  const { token } = await issued.json()
+  // Resolve jose from the API's Better Auth installation, including isolated pnpm layouts.
+  const apiRequire = createRequire(path.resolve('package.json'))
+  const authRequire = createRequire(apiRequire.resolve('better-auth'))
+  const { createLocalJWKSet, jwtVerify } = await import(
+    pathToFileURL(authRequire.resolve('jose')).href
+  )
+  const publicKeys = createLocalJWKSet(jwks)
+  const options = {
+    issuer: origin,
+    audience: origin,
+    subject: user.id,
+    requiredClaims: ['exp', 'iat'],
+  }
+  const { payload } = await jwtVerify(token, publicKeys, options)
+  assert.ok(
+    Object.keys(payload).every((key) =>
+      ['sub', 'iss', 'aud', 'exp', 'iat', 'nbf', 'jti'].includes(key),
+    ),
+    'JWT must contain only registered claims',
+  )
+  const [header, body, signature] = token.split('.')
+  const damaged = Buffer.from(signature, 'base64url')
+  damaged[0] ^= 1
+  await assert.rejects(
+    jwtVerify(
+      [header, body, damaged.toString('base64url')].join('.'),
+      publicKeys,
+      options,
+    ),
+    { code: 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED' },
+  )
+  await assert.rejects(
+    jwtVerify(token, publicKeys, { ...options, audience: origin + '/other' }),
+    { code: 'ERR_JWT_CLAIM_VALIDATION_FAILED' },
+  )
+  await assert.rejects(
+    jwtVerify(token, publicKeys, {
+      ...options,
+      currentDate: new Date((payload.exp + 1) * 1000),
+    }),
+    { code: 'ERR_JWT_EXPIRED' },
+  )
 }
 
 async function checkAdmin(origin, enabled, session, query) {
@@ -505,8 +597,13 @@ async function verify() {
   if (
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24, 25, 26, 27,
+      22, 23, 24, 25, 26, 27, 28,
     ].includes(config.recipeVersion) ||
+    (config.recipeVersion >= 28 &&
+      !(
+        config.jwt === 'no' ||
+        (config.jwt === 'yes' && config.auth === 'better-auth')
+      )) ||
     (config.recipeVersion >= 27 &&
       !(
         config.admin === 'no' ||
@@ -570,6 +667,8 @@ async function verify() {
         stack.addons.push('bearer')
       if (config.recipeVersion >= 27 && config.admin === 'yes')
         stack.addons.push('admin')
+      if (config.recipeVersion >= 28 && config.jwt === 'yes')
+        stack.addons.push('jwt')
     }
     if (config.recipeVersion >= 4) {
       assert.ok(
@@ -1565,6 +1664,8 @@ async function exercise(config, manifest, focused = false) {
         config.bearer,
         origin,
       )
+      if (config.recipeVersion >= 28)
+        await checkJwt(webOrigin, config.jwt === 'yes', session, query, origin)
       if (config.recipeVersion >= 27)
         await checkAdmin(webOrigin, config.admin === 'yes', session, query)
       const rows = docker([

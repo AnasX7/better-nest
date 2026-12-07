@@ -47,6 +47,12 @@
   "better-auth-admin-client": {
     "Better Auth admin client": "https://www.better-auth.com/docs/plugins/admin#installation"
   },
+  "better-auth-jwt": {
+    "Better Auth JWT plugin": "https://www.better-auth.com/docs/plugins/jwt"
+  },
+  "better-auth-jwt-client": {
+    "Better Auth JWT client": "https://www.better-auth.com/docs/plugins/jwt#retrieve-the-token"
+  },
   "better-auth-admin": {
     "Better Auth admin plugin": "https://www.better-auth.com/docs/plugins/admin"
   },

@@ -13,6 +13,7 @@ export function quickstart(
     prefix: string
     responses?: string
     posts?: boolean
+    jwt?: boolean
     admin?: boolean
     bearer?: boolean
   },
@@ -88,6 +89,16 @@ export function quickstart(
       ...(routes?.bearer
         ? [
             'For API clients, read the set-auth-token response header after POST /api/auth/sign-in/email. Send its value as `Authorization: Bearer <token>` on GET /api/me. The browser continues to use its session cookie.',
+          ]
+        : []),
+      ...(routes?.jwt
+        ? [
+            'A signed-in client can request a short-lived JWT with GET /api/auth/token. Send its session cookie and read the token field from the response. A consuming service verifies the signature using the public keys at GET /api/auth/jwks and checks expiry, issuer and audience. The issuer and audience default to BETTER_AUTH_URL. The sub claim is the user ID.',
+            ...(fullstack
+              ? [
+                  'The web app can request the token through its same-origin auth proxy with `authClient.token()`.',
+                ]
+              : []),
           ]
         : []),
       ...(routes?.admin

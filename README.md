@@ -58,6 +58,8 @@ Agent mode offers Better Auth’s bearer plugin with `--bearer yes` (default `no
 
 With Better Auth, agent mode independently offers user administration via `--admin yes` (default `no`). The generated README shows how to grant the first admin role to an existing account. New signups receive the user role.
 
+With Better Auth, select `--jwt yes` to issue signed JWTs for other services (agent mode, default `no`). A signed-in client requests a token from `/api/auth/token` and a consuming service verifies it with the public keys at `/api/auth/jwks`. This choice is independent of admin and bearer tokens.
+
 PostgreSQL projects in agent mode can include a shared Posts CRUD example with `--posts yes` (default `no`). All five routes under `/api/posts` require a session when Better Auth is selected. With authentication disabled they are public.
 
 Agent mode offers `--responses native|standard`. Native Nest responses are the default. With `--responses standard`, JSON endpoints return `{ message, data }`, validation errors include field/message pairs, and health checks and Better Auth endpoints use their native formats. A signed-in user's email is at `data.email` on `GET /api/me`.

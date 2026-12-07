@@ -89,7 +89,8 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 27,
+    recipeVersion: 28,
+    jwt: 'no',
     admin: 'no',
     bearer: 'no',
     posts: 'no',
@@ -107,6 +108,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
   expect(plan).toContain('ThrottlerModule.forRootAsync')
   expect(plan).toContain('nestjs-pino')
   expect(plan).toContain('adapter.getInstance().register(fastifyHelmet)')
+  expect(plan).not.toContain('/api/auth/jwks')
   expect(plan).not.toContain('admin()')
   expect(plan).not.toContain('set-auth-token')
   expect(plan).not.toContain('@SkipTransform()')
@@ -149,9 +151,13 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
   expect(catalog.bearer.default).toBe('no')
   expect(catalog.admin.when).toEqual({ auth: 'better-auth' })
   expect(catalog.admin.default).toBe('no')
+  expect(catalog.jwt.when).toEqual({ auth: 'better-auth' })
+  expect(catalog.jwt.default).toBe('no')
   const sessions = run(
     root,
     'sessions',
+    '--jwt',
+    'yes',
     '--admin',
     'yes',
     '--bearer',
@@ -174,6 +180,8 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
   expect(first).toContain('@SkipTransform()')
   expect(first).toContain('better-auth/plugins')
   expect(first).toContain('set-auth-token')
+  expect(first).toContain('disableSettingJwtHeader: true')
+  expect(first).not.toContain('jwtClient()')
   expect(first).toContain('admin()')
   expect(first).not.toContain('adminClient()')
   expect(
@@ -207,6 +215,7 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
       posts: 'no',
       bearer: 'no',
       admin: 'no',
+      jwt: 'no',
       addons: [],
     },
   )
@@ -218,7 +227,7 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
     '.codex/config.toml',
   ])
     expect(await read(file)).not.toMatch(
-      /Grant the first admin role|adminClient|set-auth-token|better-auth\/plugins|src\/posts|\/api\/posts|DATABASE_URL|BETTER_AUTH_SECRET|drizzle-kit|prisma migrate|better_auth_docs|db:migrate/,
+      /jwks|jwtClient|Grant the first admin role|adminClient|set-auth-token|better-auth\/plugins|src\/posts|\/api\/posts|DATABASE_URL|BETTER_AUTH_SECRET|drizzle-kit|prisma migrate|better_auth_docs|db:migrate/,
     )
   const stale = path.join(dir, 'apps/api/.env')
   await writeFile(stale, 'DATABASE_URL=postgresql://localhost/leftover')
@@ -1405,6 +1414,7 @@ it.each(['standalone', 'fullstack'])(
       http: 'node',
       orm: 'prisma',
       auth: setup === 'fullstack' ? 'better-auth' : 'none',
+      jwt: 'yes',
       admin: 'yes',
       bearer: 'no',
       posts: 'yes',
@@ -1455,6 +1465,7 @@ it.each(['standalone', 'fullstack'])(
       'utf8',
     )
     expect(guide).not.toContain('set-auth-token')
+    expect(guide.includes('jwtClient()')).toBe(setup === 'fullstack')
     expect(guide.includes('adminClient()')).toBe(setup === 'fullstack')
     expect(guide).toContain('prisma/models/post.prisma')
     expect(guide).toContain('Export concrete CreatePostDto and UpdatePostDto')
@@ -1483,6 +1494,18 @@ it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling
   expect(fixed.responses).toBeUndefined()
   expect(agent.responses.default).toBe('native')
   expect(fixed.posts).toBeUndefined()
+  expect(fixed.jwt).toBeUndefined()
+  expect(runCli(root, 'bad', '--jwt', 'yes', '--yes').stderr).toContain(
+    '--jwt requires --mode agent',
+  )
+  for (const flags of [
+    ['--auth', 'none'],
+    ['--db', 'none'],
+  ])
+    expect(
+      runCli(root, 'bad', '--mode', 'agent', '--jwt', 'yes', '--yes', ...flags)
+        .stderr,
+    ).toContain('require Better Auth')
   expect(fixed.admin).toBeUndefined()
   expect(runCli(root, 'bad', '--admin', 'yes', '--yes').stderr).toContain(
     '--admin requires --mode agent',
@@ -1533,6 +1556,7 @@ it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling
     posts: agent.posts,
     bearer: agent.bearer,
     admin: agent.admin,
+    jwt: agent.jwt,
   }).toEqual(agent)
   expect(
     runCli(root, 'unsupported', '--responses', 'standard', '--yes').stderr,
