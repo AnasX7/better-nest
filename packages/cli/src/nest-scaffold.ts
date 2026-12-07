@@ -29,6 +29,8 @@ export interface ScaffoldSettings {
   auth: string
   frontend?: string
   pm?: string
+  docker?: string
+  crossSubdomainCookies?: string
   jwt?: string
   admin?: string
   bearer?: string
@@ -212,6 +214,9 @@ export async function scaffoldNest(
                 'RATE_LIMIT_MAX',
                 'RATE_LIMIT_TTL_MS',
                 ...(settings.docs === 'none' ? [] : ['ENABLE_DOCS']),
+                ...(settings.crossSubdomainCookies === 'yes'
+                  ? ['BETTER_AUTH_COOKIE_DOMAIN', 'BETTER_AUTH_TRUSTED_ORIGINS']
+                  : []),
               ]
             : [],
       },
@@ -301,6 +306,8 @@ export async function scaffoldNest(
             prefix: '/api',
             responses: settings.responses,
             posts: settings.posts === 'yes',
+            docker: settings.docker === 'yes',
+            crossSubdomainCookies: settings.crossSubdomainCookies === 'yes',
             jwt: settings.jwt === 'yes',
             admin: settings.admin === 'yes',
             bearer: settings.bearer === 'yes',

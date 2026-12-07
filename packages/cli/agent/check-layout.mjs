@@ -279,6 +279,56 @@ if (nestConfig) {
         'PrismaService must expose the Prisma client',
       )
     }
+    if (config.recipeVersion >= 29 && withAuth) {
+      const domain = 'example.test'
+      const deployment = {
+        ...raw,
+        BETTER_AUTH_URL: 'https://app.example.test',
+        BETTER_AUTH_COOKIE_DOMAIN: domain,
+        BETTER_AUTH_TRUSTED_ORIGINS: 'https://admin.example.test',
+      }
+      const deployed = parse(deployment)
+      if (config.crossSubdomainCookies === 'yes') {
+        assert.equal(deployed.BETTER_AUTH_COOKIE_DOMAIN, domain)
+        assert.equal(
+          deployed.BETTER_AUTH_TRUSTED_ORIGINS,
+          deployment.BETTER_AUTH_TRUSTED_ORIGINS,
+        )
+        assert.throws(() =>
+          parse({ ...deployment, BETTER_AUTH_URL: 'https://notexample.test' }),
+        )
+        for (const invalid of [
+          'https://*.example.test',
+          'https://admin.example.test/path',
+        ])
+          assert.throws(() =>
+            parse({ ...deployment, BETTER_AUTH_TRUSTED_ORIGINS: invalid }),
+          )
+        const { createAuth } = await compiled('auth/auth.js')
+        const db = prisma
+          ? fixture.get(
+              (await compiled('database/prisma.service.js')).PrismaService,
+            )
+          : fixture.get((await compiled('database/database.js')).Database).db
+        const local = parse({
+          ...deployment,
+          BETTER_AUTH_URL: 'http://localhost:3000',
+          BETTER_AUTH_COOKIE_DOMAIN: undefined,
+          BETTER_AUTH_TRUSTED_ORIGINS: undefined,
+        })
+        for (const env of [local, deployed]) {
+          const context = await createAuth(db, env).$context
+          assert.equal(
+            context.authCookies.sessionToken.attributes.domain,
+            env.BETTER_AUTH_COOKIE_DOMAIN,
+            'Session cookie scope must follow the validated deployment domain',
+          )
+        }
+      } else {
+        assert.ok(!Object.hasOwn(deployed, 'BETTER_AUTH_COOKIE_DOMAIN'))
+        assert.ok(!Object.hasOwn(deployed, 'BETTER_AUTH_TRUSTED_ORIGINS'))
+      }
+    }
     if (config.recipeVersion >= 14) {
       const { ApplicationConfig } = projectRequire('@nestjs/core')
       const { ValidationPipe, StandardSchemaValidationPipe } =

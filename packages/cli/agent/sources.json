@@ -47,6 +47,9 @@
   "better-auth-admin-client": {
     "Better Auth admin client": "https://www.better-auth.com/docs/plugins/admin#installation"
   },
+  "better-auth-cross-subdomain-cookies": {
+    "Better Auth cross-subdomain cookies": "https://www.better-auth.com/docs/concepts/cookies#cross-subdomain-cookies"
+  },
   "better-auth-jwt": {
     "Better Auth JWT plugin": "https://www.better-auth.com/docs/plugins/jwt"
   },
@@ -127,5 +130,18 @@
   },
   "openapi": {
     "Nest OpenAPI setup options": "https://docs.nestjs.com/openapi/introduction#setup-options"
+  },
+  "docker": {
+    "Docker build best practices": "https://docs.docker.com/build/building/best-practices/",
+    "Docker build cache": "https://docs.docker.com/build/cache/optimize/",
+    "Official Node images": "https://github.com/nodejs/docker-node"
+  },
+  "docker-postgres": {
+    "Compose startup order": "https://docs.docker.com/compose/how-tos/startup-order/",
+    "Official PostgreSQL images": "https://hub.docker.com/_/postgres"
+  },
+  "docker-workspace": {
+    "Turborepo Docker builds": "https://turborepo.com/docs/guides/tools/docker",
+    "Compose service networking": "https://docs.docker.com/compose/how-tos/networking/"
   }
 }

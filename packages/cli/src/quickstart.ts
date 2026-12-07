@@ -12,7 +12,9 @@ export function quickstart(
   routes?: {
     prefix: string
     responses?: string
+    docker?: boolean
     posts?: boolean
+    crossSubdomainCookies?: boolean
     jwt?: boolean
     admin?: boolean
     bearer?: boolean
@@ -74,6 +76,23 @@ export function quickstart(
       fullstack
         ? 'Open http://localhost:3000 for the web app. Check API readiness at http://localhost:3001/health.'
         : 'Check API readiness at http://localhost:3000/health.',
+      ...(routes?.docker
+        ? [
+            '## Run with Docker Compose',
+            'From the repository root, initialize the local settings and start the stack.',
+            '```sh\n' +
+              apiScript(pm, fullstack, 'env:init') +
+              '\ndocker compose --env-file ' +
+              env +
+              ' up --build -d\n```',
+            (fullstack
+              ? 'Open http://localhost:3000 and check /api/health.'
+              : 'Check http://localhost:3000/health.') +
+              ' Stop the stack with `docker compose --env-file ' +
+              env +
+              ' down`.',
+          ]
+        : []),
       ...(apiPrefix
         ? ['The Nest greeting is available at GET ' + apiPrefix + '.']
         : []),
@@ -89,6 +108,14 @@ export function quickstart(
       ...(routes?.bearer
         ? [
             'For API clients, read the set-auth-token response header after POST /api/auth/sign-in/email. Send its value as `Authorization: Bearer <token>` on GET /api/me. The browser continues to use its session cookie.',
+          ]
+        : []),
+      ...(routes?.crossSubdomainCookies
+        ? [
+            '### Share sessions across subdomains',
+            'For deployment, set these API environment variables to your own values.',
+            '```dotenv\nBETTER_AUTH_URL=https://app.example.com\nBETTER_AUTH_COOKIE_DOMAIN=example.com\nBETTER_AUTH_TRUSTED_ORIGINS=https://admin.example.com\n```',
+            'Browsers send the cookie to every subdomain under the chosen parent. Use the narrowest domain you control and trust. List additional trusted HTTP(S) origins separated by commas, with no spaces, paths or wildcards. For localhost, omit both optional variables to use a host-only cookie.',
           ]
         : []),
       ...(routes?.jwt

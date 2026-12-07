@@ -5,17 +5,20 @@
       "npm": {
         "label": "npm",
         "url": "https://docs.npmjs.com/cli/commands/npm-ci",
-        "instruction": "Use npm with --engine-strict and --strict-peer-deps and one root package-lock.json. Full verification runs npm ci and npm ls --all."
+        "instruction": "Use npm with --engine-strict and --strict-peer-deps and one root package-lock.json. Full verification runs npm ci and npm ls --all.",
+        "dockerInstruction": "Mount the npm download cache at the path reported by npm config get cache. Use npm ci --omit=dev in a production-dependencies stage or prune the built workspace for production."
       },
       "pnpm": {
         "label": "pnpm",
         "url": "https://pnpm.io/workspaces",
-        "instruction": "Use pnpm with --strict-peer-dependencies and one root pnpm-lock.yaml. Full verification runs the frozen install and dependency-tree checks. In a monorepo use the generated pnpm-workspace.yaml and workspace filters. Keep reviewed dependency build decisions in root pnpm-workspace.yaml, including for standalone apps. For pnpm 11 review allowBuilds entries and explicitly enable required tools such as esbuild and decline optional telemetry scripts."
+        "instruction": "Use pnpm with --strict-peer-dependencies and one root pnpm-lock.yaml. Full verification runs the frozen install and dependency-tree checks. In a monorepo use the generated pnpm-workspace.yaml and workspace filters. Keep reviewed dependency build decisions in root pnpm-workspace.yaml, including for standalone apps. For pnpm 11 review allowBuilds entries and explicitly enable required tools such as esbuild and decline optional telemetry scripts.",
+        "dockerInstruction": "Set a stable pnpm store directory for the cache mount. Preserve the .pnpm virtual store and symlinks in the deployed production dependency tree. Check the installed pnpm version’s deploy requirements before using a workspace deployment."
       },
       "bun": {
         "label": "Bun",
         "url": "https://bun.sh/docs/pm/workspaces",
-        "instruction": "Use Bun and one root bun.lock. Full verification runs bun install --frozen-lockfile and bun pm ls --all. Review Bun install peer warnings, published engines and required dependency build scripts. Keep the Nest server running on Node."
+        "instruction": "Use Bun and one root bun.lock. Full verification runs bun install --frozen-lockfile and bun pm ls --all. Review Bun install peer warnings, published engines and required dependency build scripts. Keep the Nest server running on Node.",
+        "dockerInstruction": "Mount the Bun install cache at BUN_INSTALL_CACHE_DIR. Use bun install --frozen-lockfile --production for a separate runtime dependency tree when needed. Preserve isolated workspace links and run the production app with Node."
       }
     },
     "default": "npm"

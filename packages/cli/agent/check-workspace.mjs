@@ -152,7 +152,15 @@ export function runManager(
 export async function checkTaskEnvironment(root, config) {
   const scratch = path.dirname(root)
   const probe = path.join(scratch, 'check-task-env.cjs')
+  const cookieSettings =
+    config.recipeVersion >= 29
+      ? {
+          BETTER_AUTH_COOKIE_DOMAIN: 'example.test',
+          BETTER_AUTH_TRUSTED_ORIGINS: 'https://admin.example.test',
+        }
+      : {}
   const values = {
+    ...cookieSettings,
     DATABASE_URL: 'postgresql://localhost/' + randomBytes(12).toString('hex'),
     BETTER_AUTH_SECRET: randomBytes(32).toString('hex'),
     BETTER_AUTH_URL: 'http://localhost/' + randomBytes(12).toString('hex'),
@@ -197,7 +205,9 @@ fs.writeFileSync(path.join(__dirname, process.argv[2] + '.json'), JSON.stringify
             scope === 'api' &&
             (key === 'DATABASE_URL'
               ? config.db !== 'none'
-              : config.auth === 'better-auth')
+              : Object.hasOwn(cookieSettings, key)
+                ? config.crossSubdomainCookies === 'yes'
+                : config.auth === 'better-auth')
           assert.equal(
             states[key],
             needed ? 'forwarded' : 'absent',

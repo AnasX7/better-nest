@@ -597,8 +597,15 @@ async function verify() {
   if (
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24, 25, 26, 27, 28,
+      22, 23, 24, 25, 26, 27, 28, 29, 30,
     ].includes(config.recipeVersion) ||
+    (config.recipeVersion >= 30 && !['yes', 'no'].includes(config.docker)) ||
+    (config.recipeVersion >= 29 &&
+      !(
+        config.crossSubdomainCookies === 'no' ||
+        (config.crossSubdomainCookies === 'yes' &&
+          config.auth === 'better-auth')
+      )) ||
     (config.recipeVersion >= 28 &&
       !(
         config.jwt === 'no' ||
@@ -669,6 +676,10 @@ async function verify() {
         stack.addons.push('admin')
       if (config.recipeVersion >= 28 && config.jwt === 'yes')
         stack.addons.push('jwt')
+      if (config.recipeVersion >= 29 && config.crossSubdomainCookies === 'yes')
+        stack.addons.push('cross-subdomain-cookies')
+      if (config.recipeVersion >= 30 && config.docker === 'yes')
+        stack.addons.push('docker')
     }
     if (config.recipeVersion >= 4) {
       assert.ok(
@@ -718,6 +729,28 @@ async function verify() {
         : [['api', '.']]
     for (const [scope, directory] of scopes) {
       const files = await readdir(directory)
+      if (config.recipeVersion >= 30) {
+        const expected = []
+        if (config.docker === 'yes') {
+          if (directory === '.') expected.push('compose.yaml', '.dockerignore')
+          if (scope !== 'root') expected.push('Dockerfile')
+        }
+        const actual = files.filter((file) =>
+          /^(?:Dockerfile(?:\..*)?|\.dockerignore|(?:docker-)?compose(?:\.[^.]+)*\.ya?ml)$/i.test(
+            file,
+          ),
+        )
+        assert.deepEqual(
+          actual.sort(),
+          expected.sort(),
+          'Unexpected Docker layout in ' + directory,
+        )
+        for (const file of expected)
+          assert.ok(
+            (await lstat(path.join(directory, file))).isFile(),
+            'Expected a file: ' + file,
+          )
+      }
       if (config.recipeVersion >= 14)
         checkToolingFiles(files, directory, config.formatter)
       if (config.db === 'none') {
@@ -826,6 +859,11 @@ async function verify() {
       )
     }
     process.chdir(checkout)
+    if (config.recipeVersion >= 29) {
+      // The disposable verifier uses localhost, regardless of the caller's deployment domain.
+      delete process.env.BETTER_AUTH_COOKIE_DOMAIN
+      delete process.env.BETTER_AUTH_TRUSTED_ORIGINS
+    }
     await exercise(config, manifest, focused)
   } finally {
     process.chdir(source)
@@ -867,6 +905,13 @@ async function exercise(config, manifest, focused = false) {
     const doc = await readFile('README.md', 'utf8')
     for (const item of [
       frozenInstall(pm),
+      ...(config.docker === 'yes'
+        ? [
+            'docker compose --env-file ' +
+              (fullstack ? 'apps/api/.env' : '.env') +
+              ' up --build',
+          ]
+        : []),
       ...(postgres
         ? ['DATABASE_URL', 'PostgreSQL', apiScript(pm, fullstack, 'db:migrate')]
         : []),
@@ -1077,7 +1122,24 @@ async function exercise(config, manifest, focused = false) {
     if (config.auth === 'better-auth') selected.push('better-auth', 'auth')
     for (const name of selected)
       assert.ok(dependencies[name], `Missing selected package: ${name}`)
-    const sample = parseEnv(await readFile('.env.example', 'utf8'))
+    const example = await readFile('.env.example', 'utf8')
+    const sample = parseEnv(example)
+    if (config.recipeVersion >= 29) {
+      for (const key of [
+        'BETTER_AUTH_COOKIE_DOMAIN',
+        'BETTER_AUTH_TRUSTED_ORIGINS',
+      ]) {
+        assert.ok(
+          !Object.hasOwn(sample, key),
+          'Leave ' + key + ' unset for local development',
+        )
+        assert.equal(
+          new RegExp('^#\\s*' + key + '=', 'm').test(example),
+          config.crossSubdomainCookies === 'yes',
+          'Commented deployment example for ' + key,
+        )
+      }
+    }
     if (config.recipeVersion >= 22) {
       assert.equal(
         sample.ENABLE_DOCS,
@@ -1167,6 +1229,19 @@ async function exercise(config, manifest, focused = false) {
         /^postgres(ql)?:\/\//,
         'env:init must configure PostgreSQL',
       )
+    if (postgres && config.docker === 'yes') {
+      const example = parseEnv(await readFile('.env.example', 'utf8'))
+      assert.ok(
+        Object.hasOwn(example, 'POSTGRES_PASSWORD') &&
+          !example.POSTGRES_PASSWORD,
+        '.env.example should document POSTGRES_PASSWORD with an empty value',
+      )
+      assert.match(
+        settings.POSTGRES_PASSWORD ?? '',
+        /^[A-Za-z0-9_~-]+$/,
+        'env:init must generate a URL-safe Compose database password',
+      )
+    }
     if (config.auth === 'better-auth') {
       const example = parseEnv(await readFile('.env.example', 'utf8'))
       assert.ok(

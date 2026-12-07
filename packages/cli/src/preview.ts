@@ -26,7 +26,11 @@ import {
 import { scaffoldNest, type ScaffoldSettings } from './nest-scaffold'
 import { checkInterruptedOwner, withScaffoldOwner } from './scaffold-owner'
 
-import { lockfileFor } from '../agent/package-manager.mjs'
+import {
+  apiScript,
+  frozenInstall,
+  lockfileFor,
+} from '../agent/package-manager.mjs'
 import { scaffoldFixed } from './fixed'
 import { httpOptions } from './http-adapters'
 
@@ -59,6 +63,15 @@ const adminField = {
 const jwtField = {
   ...authPluginDefaults,
   message: 'Issue signed JWTs for other services?',
+}
+const cookieSharingField = {
+  ...authPluginDefaults,
+  message: 'Share sign-in across subdomains?',
+}
+const dockerField = {
+  message: 'Include application Dockerfiles and Compose?',
+  default: 'no',
+  options: yesNoOptions,
 }
 const postsField = {
   message: 'Include a shared Posts CRUD example?',
@@ -99,6 +112,7 @@ interface ToolChoice {
       label: string
       url?: string
       instruction: string
+      dockerInstruction?: string
       responseInstruction?: string
     }
   >
@@ -364,6 +378,12 @@ export async function preview(
       postsField.message + ' (PostgreSQL, agent mode)',
     ).choices(postsField.options.map((o) => o.value)),
   )
+  cli.addOption(
+    new Option(
+      '--docker <choice>',
+      dockerField.message + ' (agent mode)',
+    ).choices(yesNoOptions.map((o) => o.value)),
+  )
   const authPlugins = { bearer: bearerField, admin: adminField, jwt: jwtField }
   for (const [name, field] of Object.entries(authPlugins))
     cli.addOption(
@@ -372,12 +392,22 @@ export async function preview(
         field.message + ' (Better Auth, agent mode)',
       ).choices(field.options.map((o) => o.value)),
     )
+  cli.addOption(
+    new Option(
+      '--cross-subdomain-cookies <choice>',
+      cookieSharingField.message + ' (Better Auth, agent mode)',
+    ).choices(yesNoOptions.map((o) => o.value)),
+  )
   cli.parse(args, { from: 'user' })
   const options = cli.opts()
   const fixed = options.mode === 'fixed'
   for (const name of Object.keys(authPlugins))
     if (fixed && options[name])
       throw new Error('--' + name + ' requires --mode agent.')
+  if (fixed && options.crossSubdomainCookies)
+    throw new Error('--cross-subdomain-cookies requires --mode agent.')
+  if (fixed && options.docker)
+    throw new Error('--docker requires --mode agent.')
   if (fixed && options.posts) throw new Error('--posts requires --mode agent.')
   if (fixed && options.responses)
     throw new Error('--responses requires --mode agent.')
@@ -398,7 +428,9 @@ export async function preview(
                 ...fields,
                 responses: responsesField,
                 posts: postsField,
+                docker: dockerField,
                 ...authPlugins,
+                'cross-subdomain-cookies': cookieSharingField,
               },
           agent: { options: agentOptions },
           flags: {
@@ -433,9 +465,12 @@ export async function preview(
   const selected: Record<string, string> = {}
   for (const [key, choice] of Object.entries(tooling))
     selected[key] = options[key] ?? choice.default
+  let crossSubdomainCookies: string =
+    options.crossSubdomainCookies ?? cookieSharingField.default
   let jwt: string = options.jwt ?? jwtField.default
   let admin: string = options.admin ?? adminField.default
   let bearer: string = options.bearer ?? bearerField.default
+  let docker: string = options.docker ?? dockerField.default
   let posts: string = options.posts ?? postsField.default
   let responses: string = options.responses ?? responsesField.default
   const detected = activeClient()
@@ -529,6 +564,8 @@ export async function preview(
       if (!options.yes && !options[key])
         selected[key] = await askChoice(toolFields[key], selected[key])
     }
+    if (!fixed && !options.yes && !options.docker)
+      docker = await askChoice(dockerField, docker)
     if (!fixed && !options.yes && !options.responses)
       responses = await askChoice(responsesField, responses)
     if (!fixed && db === 'postgres' && !options.yes && !options.posts)
@@ -542,10 +579,18 @@ export async function preview(
       if (options.jwt === 'yes') throw new Error('JWTs require Better Auth.')
       admin = 'no'
       jwt = 'no'
+      if (options.crossSubdomainCookies === 'yes')
+        throw new Error('Cross-subdomain cookies require Better Auth.')
+      crossSubdomainCookies = 'no'
     } else if (!fixed && !options.yes) {
       if (!options.bearer) bearer = await askChoice(bearerField, bearer)
       if (!options.admin) admin = await askChoice(adminField, admin)
       if (!options.jwt) jwt = await askChoice(jwtField, jwt)
+      if (!options.crossSubdomainCookies)
+        crossSubdomainCookies = await askChoice(
+          cookieSharingField,
+          crossSubdomainCookies,
+        )
     }
     servers = await projectServers(
       auth,
@@ -576,13 +621,14 @@ export async function preview(
           selected.pm,
           'oxlint + ' + selected.formatter,
           'API docs: ' + selected.docs,
-          ...(fixed ? [] : ['Responses: ' + responses]),
+          ...(fixed ? [] : ['Responses: ' + responses, 'Docker: ' + docker]),
           ...(!fixed && db === 'postgres' ? ['Shared Posts: ' + posts] : []),
           ...(!fixed && auth === 'better-auth'
             ? [
                 'Bearer tokens: ' + bearer,
                 'User administration: ' + admin,
                 'JWT/JWKS: ' + jwt,
+                'Cross-subdomain cookies: ' + crossSubdomainCookies,
               ]
             : []),
         ].join(' · '),
@@ -599,9 +645,11 @@ export async function preview(
       (!fixed &&
         (!options.db ||
           !options.responses ||
+          !options.docker ||
           (db === 'postgres' && !options.posts) ||
           (auth === 'better-auth' &&
-            Object.keys(authPlugins).some((name) => !options[name])))) ||
+            (!options.crossSubdomainCookies ||
+              Object.keys(authPlugins).some((name) => !options[name]))))) ||
       (db === 'postgres' && (!options.orm || !options.auth)) ||
       Object.keys(tooling).some((key) => !options[key]) ||
       (setup === 'fullstack' && !options.frontend)
@@ -641,7 +689,7 @@ export async function preview(
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 28,
+    recipeVersion: 30,
     fullVerify: Boolean(options.fullVerify || fullstack),
     setupId: randomUUID(),
     projectName,
@@ -655,6 +703,8 @@ export async function preview(
     bearer,
     admin,
     jwt,
+    crossSubdomainCookies,
+    docker,
     addons: [
       ...(selected.docs === 'none' ? [] : [selected.docs]),
       ...(responses === 'standard' ? ['standard-responses'] : []),
@@ -662,6 +712,8 @@ export async function preview(
       ...(bearer === 'yes' ? ['bearer'] : []),
       ...(admin === 'yes' ? ['admin'] : []),
       ...(jwt === 'yes' ? ['jwt'] : []),
+      ...(crossSubdomainCookies === 'yes' ? ['cross-subdomain-cookies'] : []),
+      ...(docker === 'yes' ? ['docker'] : []),
     ],
     ...(fullstack ? { arch: 'monorepo', frontend } : {}),
     http,
@@ -686,12 +738,19 @@ export async function preview(
     if (bearer === 'yes') recipes.push('better-auth-bearer')
     if (admin === 'yes') recipes.push('better-auth-admin')
     if (jwt === 'yes') recipes.push('better-auth-jwt')
+    if (crossSubdomainCookies === 'yes')
+      recipes.push('better-auth-cross-subdomain-cookies')
     if (http === 'node') recipes.push('better-auth-node')
     if (fullstack) {
       recipes.push('better-auth-client', frontend + '-auth')
       if (admin === 'yes') recipes.push('better-auth-admin-client')
       if (jwt === 'yes') recipes.push('better-auth-jwt-client')
     }
+  }
+  if (docker === 'yes') {
+    recipes.push('docker')
+    if (db === 'postgres') recipes.push('docker-postgres')
+    if (fullstack) recipes.push('docker-workspace')
   }
   const instructions = await Promise.all(
     recipes.map((id) =>
@@ -728,6 +787,42 @@ export async function preview(
         ? 'Full verification uses a clean install and exercises the generated tests, production HTTP behavior and any selected database outage checks.'
         : 'Focused verification reuses installed dependencies, builds the API and exercises the selected HTTP behavior. Finish after that smoke test passes.',
     ...instructions,
+    ...(docker === 'yes'
+      ? [
+          `Use the root ${lockfileFor(selected.pm)} and \`${frozenInstall(selected.pm)}\` inside the build.`,
+          'Compose services: ' +
+            [
+              'api',
+              ...(fullstack ? ['web'] : []),
+              ...(db === 'postgres' ? ['db', 'migrate'] : []),
+            ].join(', ') +
+            '.',
+          ...(db === 'postgres'
+            ? [
+                `Run \`${apiScript(selected.pm, fullstack, 'db:migrate')}\` from the project root in the migration target.`,
+              ]
+            : []),
+          ...(orm === 'prisma'
+            ? [
+                'Generate the Prisma client on the target platform before compiling the API. If the CLI validates env during generation, scope syntactically valid disposable values to that build command. Supply deployment credentials at runtime.',
+              ]
+            : []),
+          ...(fullstack
+            ? [
+                frontend === 'next'
+                  ? 'Keep next start and its required .next, public and production dependency files. Supply API_ORIGIN=http://api:3001 at build time for Next rewrites and at runtime.'
+                  : 'Copy the production Nitro .output directory and launch node .output/server/index.mjs. Supply API_ORIGIN=http://api:3001 to the web service at runtime.',
+              ]
+            : []),
+          'Use `docker compose --env-file ' +
+            (fullstack ? 'apps/api/.env' : '.env') +
+            '` for the Compose quickstart after `' +
+            apiScript(selected.pm, fullstack, 'env:init') +
+            '`.',
+        ]
+      : [
+          'Application Docker setup is disabled. Omit Dockerfiles, Compose files and .dockerignore.',
+        ]),
     ...(posts === 'no'
       ? [
           'The sample Posts feature is disabled. Omit its routes, DTOs, database model and migrations.',
@@ -736,11 +831,17 @@ export async function preview(
     '## Confirmed tooling and add-ons',
     'Run package scripts and installs with the confirmed package manager. Make lint run Oxlint and use the selected formatter in each app. Remove previous linter packages, scripts and configs. Exclude generated schemas, routes, migrations and build outputs from formatting so regeneration stays reproducible. The final verifier runs format:check and lint before the production build.',
     ...Object.entries(tooling).map(([key, choice]) => {
-      const { label, url, instruction, responseInstruction } =
-        choice.options[selected[key]]
+      const {
+        label,
+        url,
+        instruction,
+        dockerInstruction,
+        responseInstruction,
+      } = choice.options[selected[key]]
       return (
         [
           instruction,
+          ...(docker === 'yes' && dockerInstruction ? [dockerInstruction] : []),
           ...(responses === 'standard' && responseInstruction
             ? [responseInstruction]
             : []),
@@ -878,6 +979,12 @@ export async function resume(args: string[]) {
             ? ['admin']
             : []),
           ...(saved.recipeVersion >= 28 && saved.jwt === 'yes' ? ['jwt'] : []),
+          ...(saved.recipeVersion >= 29 && saved.crossSubdomainCookies === 'yes'
+            ? ['cross-subdomain-cookies']
+            : []),
+          ...(saved.recipeVersion >= 30 && saved.docker === 'yes'
+            ? ['docker']
+            : []),
         ]))) ||
     (saved.recipeVersion >= 16 &&
       !(saved.db === 'postgres'
@@ -886,6 +993,12 @@ export async function resume(args: string[]) {
           saved.db === 'none' &&
           saved.orm === 'none' &&
           saved.auth === 'none')) ||
+    (saved.recipeVersion >= 30 && !['yes', 'no'].includes(saved.docker)) ||
+    (saved.recipeVersion >= 29 &&
+      !(
+        saved.crossSubdomainCookies === 'no' ||
+        (saved.crossSubdomainCookies === 'yes' && saved.auth === 'better-auth')
+      )) ||
     (saved.recipeVersion >= 28 &&
       !(
         saved.jwt === 'no' ||
@@ -912,7 +1025,7 @@ export async function resume(args: string[]) {
     saved.projectName !== projectName ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24, 25, 26, 27, 28,
+      22, 23, 24, 25, 26, 27, 28, 29, 30,
     ].includes(saved.recipeVersion) ||
     (saved.recipeVersion >= 10 &&
       (saved.arch === 'monorepo'

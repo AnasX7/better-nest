@@ -89,7 +89,9 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 28,
+    recipeVersion: 30,
+    docker: 'no',
+    crossSubdomainCookies: 'no',
     jwt: 'no',
     admin: 'no',
     bearer: 'no',
@@ -105,10 +107,12 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     auth: 'better-auth',
   })
   const plan = await readFile(path.join(handoff, 'BUILD.md'), 'utf8')
+  expect(plan).not.toContain('## Application Dockerfiles and Compose')
   expect(plan).toContain('ThrottlerModule.forRootAsync')
   expect(plan).toContain('nestjs-pino')
   expect(plan).toContain('adapter.getInstance().register(fastifyHelmet)')
   expect(plan).not.toContain('/api/auth/jwks')
+  expect(plan).not.toContain('BETTER_AUTH_COOKIE_DOMAIN')
   expect(plan).not.toContain('admin()')
   expect(plan).not.toContain('set-auth-token')
   expect(plan).not.toContain('@SkipTransform()')
@@ -139,6 +143,80 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
   expect(result.stdout).toContain('BUILD.md')
 })
 
+it.each([
+  [
+    'npm',
+    'standalone',
+    'postgres',
+    'package-lock.json',
+    'npm ci',
+    'api, db, migrate',
+  ],
+  [
+    'bun',
+    'fullstack',
+    'none',
+    'bun.lock',
+    'bun install --frozen-lockfile',
+    'api, web',
+  ],
+  [
+    'pnpm',
+    'fullstack',
+    'postgres',
+    'pnpm-lock.yaml',
+    'pnpm install --frozen-lockfile',
+    'api, web, db, migrate',
+  ],
+])(
+  'tailors the Docker handoff to %s %s %s',
+  async (pm, setup, db, lock, install, services) => {
+    const root = await workspace()
+    const full = setup === 'fullstack'
+    const result = run(
+      root,
+      'demo',
+      '--pm',
+      pm,
+      '--setup',
+      setup,
+      '--db',
+      db,
+      ...(full ? ['--frontend', pm === 'bun' ? 'next' : 'tanstack-start'] : []),
+      '--docker',
+      'yes',
+      '--handoff',
+      '--no-install',
+      '--yes',
+    )
+    expect(result.status, result.stderr).toBe(0)
+    const dir = path.join(root, 'demo')
+    const guide = await readFile(
+      path.join(dir, '.better-nest/BUILD.md'),
+      'utf8',
+    )
+    expect(guide).toContain('Compose services: ' + services + '.')
+    expect(guide).toContain('Use the root ' + lock + ' and `' + install + '`')
+    expect(guide.includes('## PostgreSQL in Compose')).toBe(db === 'postgres')
+    expect(guide.includes('## Full-stack containers')).toBe(full)
+    expect(guide.includes('at build time for Next rewrites')).toBe(pm === 'bun')
+    expect(guide.includes('Copy the production Nitro')).toBe(pm === 'pnpm')
+    const readme = await readFile(path.join(dir, 'README.md'), 'utf8')
+    expect(readme).toContain(
+      'docker compose --env-file ' +
+        (full ? 'apps/api/.env' : '.env') +
+        ' up --build -d',
+    )
+    expect(runCli(root, 'resume', 'demo', '--handoff').status).toBe(0)
+    const verify = spawnSync(
+      process.execPath,
+      ['.better-nest/verify.mjs', '--finish'],
+      { cwd: dir, encoding: 'utf8' },
+    )
+    expect(verify.stderr).toContain('Unexpected Docker layout')
+  },
+)
+
 it('isolates a no-database full-stack build after a PostgreSQL and auth build', async () => {
   const root = await workspace()
   const catalog = JSON.parse(run(root, '--choices-json').stdout).fields
@@ -146,6 +224,8 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
   expect(catalog.auth.when).toEqual({ db: 'postgres' })
   expect(catalog.orm.when).toEqual({ db: 'postgres' })
   expect(catalog.posts.when).toEqual({ db: 'postgres' })
+  expect(catalog.docker.default).toBe('no')
+  expect(catalog.docker.when).toBeUndefined()
   expect(catalog.posts.default).toBe('no')
   expect(catalog.bearer.when).toEqual({ auth: 'better-auth' })
   expect(catalog.bearer.default).toBe('no')
@@ -153,9 +233,15 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
   expect(catalog.admin.default).toBe('no')
   expect(catalog.jwt.when).toEqual({ auth: 'better-auth' })
   expect(catalog.jwt.default).toBe('no')
+  expect(catalog['cross-subdomain-cookies']).toMatchObject({
+    when: { auth: 'better-auth' },
+    default: 'no',
+  })
   const sessions = run(
     root,
     'sessions',
+    '--cross-subdomain-cookies',
+    'yes',
     '--jwt',
     'yes',
     '--admin',
@@ -182,6 +268,7 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
   expect(first).toContain('set-auth-token')
   expect(first).toContain('disableSettingJwtHeader: true')
   expect(first).not.toContain('jwtClient()')
+  expect(first).toContain('crossSubDomainCookies: { enabled: true')
   expect(first).toContain('admin()')
   expect(first).not.toContain('adminClient()')
   expect(
@@ -216,6 +303,7 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
       bearer: 'no',
       admin: 'no',
       jwt: 'no',
+      crossSubdomainCookies: 'no',
       addons: [],
     },
   )
@@ -227,7 +315,7 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
     '.codex/config.toml',
   ])
     expect(await read(file)).not.toMatch(
-      /jwks|jwtClient|Grant the first admin role|adminClient|set-auth-token|better-auth\/plugins|src\/posts|\/api\/posts|DATABASE_URL|BETTER_AUTH_SECRET|drizzle-kit|prisma migrate|better_auth_docs|db:migrate/,
+      /BETTER_AUTH_COOKIE_DOMAIN|BETTER_AUTH_TRUSTED_ORIGINS|jwks|jwtClient|Grant the first admin role|adminClient|set-auth-token|better-auth\/plugins|src\/posts|\/api\/posts|DATABASE_URL|BETTER_AUTH_SECRET|drizzle-kit|prisma migrate|better_auth_docs|db:migrate/,
     )
   const stale = path.join(dir, 'apps/api/.env')
   await writeFile(stale, 'DATABASE_URL=postgresql://localhost/leftover')
@@ -1410,10 +1498,12 @@ it.each(['standalone', 'fullstack'])(
     expect(catalog.fields.frontend.when).toEqual({ setup: 'fullstack' })
     const overrides: Record<string, string> = {
       setup,
+      docker: 'yes',
       frontend: 'tanstack-start',
       http: 'node',
       orm: 'prisma',
       auth: setup === 'fullstack' ? 'better-auth' : 'none',
+      'cross-subdomain-cookies': 'yes',
       jwt: 'yes',
       admin: 'yes',
       bearer: 'no',
@@ -1470,7 +1560,15 @@ it.each(['standalone', 'fullstack'])(
     expect(guide).toContain('prisma/models/post.prisma')
     expect(guide).toContain('Export concrete CreatePostDto and UpdatePostDto')
     expect(guide).not.toContain('src/database/schema/posts.schema.ts')
-    const { setup: layout, ...stack } = values
+    const {
+      setup: layout,
+      'cross-subdomain-cookies': cookies,
+      ...stack
+    } = values
+    expect(saved.crossSubdomainCookies).toBe(cookies ?? 'no')
+    expect(guide.includes('BETTER_AUTH_COOKIE_DOMAIN')).toBe(
+      setup === 'fullstack',
+    )
     expect(saved).toMatchObject({
       ...stack,
       arch: layout === 'fullstack' ? 'monorepo' : 'standalone',
@@ -1494,6 +1592,30 @@ it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling
   expect(fixed.responses).toBeUndefined()
   expect(agent.responses.default).toBe('native')
   expect(fixed.posts).toBeUndefined()
+  expect(fixed.docker).toBeUndefined()
+  expect(runCli(root, 'bad', '--docker', 'yes', '--yes').stderr).toContain(
+    '--docker requires --mode agent',
+  )
+  expect(fixed['cross-subdomain-cookies']).toBeUndefined()
+  expect(
+    runCli(root, 'bad', '--cross-subdomain-cookies', 'yes', '--yes').stderr,
+  ).toContain('--cross-subdomain-cookies requires --mode agent')
+  for (const flags of [
+    ['--auth', 'none'],
+    ['--db', 'none'],
+  ])
+    expect(
+      runCli(
+        root,
+        'bad',
+        '--mode',
+        'agent',
+        '--cross-subdomain-cookies',
+        'yes',
+        '--yes',
+        ...flags,
+      ).stderr,
+    ).toContain('require Better Auth')
   expect(fixed.jwt).toBeUndefined()
   expect(runCli(root, 'bad', '--jwt', 'yes', '--yes').stderr).toContain(
     '--jwt requires --mode agent',
@@ -1552,11 +1674,13 @@ it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling
   expect({
     ...fixed,
     db: agent.db,
+    docker: agent.docker,
     responses: agent.responses,
     posts: agent.posts,
     bearer: agent.bearer,
     admin: agent.admin,
     jwt: agent.jwt,
+    'cross-subdomain-cookies': agent['cross-subdomain-cookies'],
   }).toEqual(agent)
   expect(
     runCli(root, 'unsupported', '--responses', 'standard', '--yes').stderr,
