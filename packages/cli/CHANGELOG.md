@@ -1,5 +1,9 @@
 # create-better-nest
 
+## 2.0.1
+
+- Update the npm README to show the Better Nest banner with the NestJS logo.
+
 ## 2.0.0
 
 - Create a standalone Nest API or a full-stack Turborepo using fixed templates or agent mode. The Codex `/better-nest` skill offers the same stack choices.
