@@ -1,0 +1,8 @@
+{{#if clientPlugins}}
+import { {{#if admin}}adminClient, {{/if}}{{#if jwt}}jwtClient, {{/if}} } from 'better-auth/client/plugins'
+{{/if}}
+import { createAuthClient } from 'better-auth/react'
+
+export const authClient = createAuthClient({{#if clientPlugins}}{
+  plugins: [{{#if admin}}adminClient(),{{/if}}{{#if jwt}}jwtClient(),{{/if}}],
+}{{/if}})

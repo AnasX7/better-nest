@@ -1,0 +1,28 @@
+import { Controller, Get, Inject, ServiceUnavailableException } from "@nestjs/common";
+{{#if sessions}}
+import { AllowAnonymous } from "@thallesp/nestjs-better-auth";
+{{/if}}
+import { {{provider}} } from "../database/{{providerFile}}.js";
+
+{{#if standard}}
+import { SkipTransform } from '../common/decorators/skip-transform.decorator.js'
+
+@SkipTransform()
+{{/if}}
+@Controller("health")
+export class HealthController {
+  constructor(@Inject({{provider}}) private readonly database: {{provider}}) {}
+
+{{#if sessions}}
+  @AllowAnonymous()
+{{/if}}
+  @Get()
+  async health() {
+    try {
+      await this.database.checkReadiness();
+    } catch {
+      throw new ServiceUnavailableException("Database unavailable");
+    }
+    return { status: "ok" };
+  }
+}

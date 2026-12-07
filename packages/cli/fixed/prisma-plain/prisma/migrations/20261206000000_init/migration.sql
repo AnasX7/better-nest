@@ -1,0 +1,1 @@
+CREATE TABLE "AppRecord" ("id" SERIAL PRIMARY KEY);

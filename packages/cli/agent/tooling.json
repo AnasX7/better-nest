@@ -1,0 +1,80 @@
+{
+  "pm": {
+    "message": "Package manager",
+    "options": {
+      "npm": {
+        "label": "npm",
+        "url": "https://docs.npmjs.com/cli/commands/npm-ci",
+        "instruction": "Use npm with --engine-strict and --strict-peer-deps and one root package-lock.json. Full verification runs npm ci and npm ls --all.",
+        "dockerInstruction": "Mount the npm download cache at the path reported by npm config get cache. Use npm ci --omit=dev in a production-dependencies stage or prune the built workspace for production."
+      },
+      "pnpm": {
+        "label": "pnpm",
+        "url": "https://pnpm.io/workspaces",
+        "instruction": "Use pnpm with --strict-peer-dependencies and one root pnpm-lock.yaml. Full verification runs the frozen install and dependency-tree checks. In a monorepo use the generated pnpm-workspace.yaml and workspace filters. Keep reviewed dependency build decisions in root pnpm-workspace.yaml, including for standalone apps. For pnpm 11 review allowBuilds entries and explicitly enable required tools such as esbuild and decline optional telemetry scripts.",
+        "dockerInstruction": "Set a stable pnpm store directory for the cache mount. Preserve the .pnpm virtual store and symlinks in the deployed production dependency tree. Check the installed pnpm version’s deploy requirements before using a workspace deployment."
+      },
+      "bun": {
+        "label": "Bun",
+        "url": "https://bun.sh/docs/pm/workspaces",
+        "instruction": "Use Bun and one root bun.lock. Full verification runs bun install --frozen-lockfile and bun pm ls --all. Review Bun install peer warnings, published engines and required dependency build scripts. Keep the Nest server running on Node.",
+        "dockerInstruction": "Mount the Bun install cache at BUN_INSTALL_CACHE_DIR. Use bun install --frozen-lockfile --production for a separate runtime dependency tree when needed. Preserve isolated workspace links and run the production app with Node."
+      }
+    },
+    "default": "npm"
+  },
+  "formatter": {
+    "message": "Formatter (Oxlint is the linter)",
+    "options": {
+      "oxfmt": {
+        "label": "Oxfmt",
+        "url": "https://oxc.rs/docs/guide/usage/formatter.html",
+        "instruction": "Install oxfmt as the formatter. Provide format and format:check scripts using oxfmt and oxfmt --check. Remove the upstream Prettier package, scripts and configuration."
+      },
+      "prettier": {
+        "label": "Prettier",
+        "url": "https://prettier.io/docs/cli",
+        "instruction": "Install prettier as the formatter. Provide format and format:check scripts using prettier --write and prettier --check. Keep one Prettier configuration."
+      }
+    },
+    "default": "oxfmt"
+  },
+  "validation": {
+    "message": "Nest request validation",
+    "options": {
+      "zod": {
+        "label": "Standard Schema with Zod",
+        "url": "https://docs.nestjs.com/techniques/validation",
+        "instruction": "Register the built-in StandardSchemaValidationPipe globally via APP_PIPE in AppModule. Use a Zod object on the public AppController GET /api query with @Query({ schema: greetingQuery }). Accept an optional nonempty name of at most 80 characters. Test that a valid name succeeds and an invalid name returns 400.",
+        "responseInstruction": "In the StandardSchemaValidationPipe exceptionFactory map each issue's path segments (including object keys) to a dotted field and keep its issue.message."
+      },
+      "class-validator": {
+        "label": "class-validator",
+        "url": "https://docs.nestjs.com/techniques/validation",
+        "instruction": "Install class-validator and class-transformer as runtime dependencies. Register ValidationPipe globally via APP_PIPE with transform: true, whitelist: true and forbidNonWhitelisted: true. Use a concrete decorated DTO on the public AppController GET /api query and preserve runtime parameter type metadata. Accept an optional string name of length 1–80. E2E test valid input, invalid length and unknown keys. Keep Zod for environment validation.",
+        "responseInstruction": "In the ValidationPipe exceptionFactory walk ValidationError.children recursively, converting constraints to field/message pairs with dotted property paths."
+      }
+    },
+    "default": "zod"
+  },
+  "docs": {
+    "message": "Add-ons · API documentation",
+    "options": {
+      "none": {
+        "label": "None",
+        "instruction": "Omit OpenAPI packages, setup files and documentation routes."
+      },
+      "swagger": {
+        "label": "Swagger UI",
+        "url": "https://docs.nestjs.com/openapi/introduction",
+        "instruction": "In src/common/openapi/setup-openapi.ts export setupOpenApi(app). Use @nestjs/swagger DocumentBuilder and SwaggerModule.createDocument for the real controllers. Use SwaggerModule.setup to serve Swagger UI at /docs and the JSON document at /openapi.json. For Fastify install a compatible @fastify/static. Verify /docs/swagger-ui.css is served as CSS. Call the helper from main.ts before listen and exercise the UI assets and specification."
+      },
+      "scalar": {
+        "label": "Scalar",
+        "url": "https://guides.scalar.com/scalar/scalar-api-references/integrations/nestjs",
+        "instruction": "In src/common/openapi/setup-openapi.ts export setupOpenApi(app). Generate the specification with @nestjs/swagger DocumentBuilder and SwaggerModule.createDocument. Expose JSON at /openapi.json with Swagger UI disabled. Serve Scalar at /docs with @scalar/nestjs-api-reference using its installed adapter-specific instructions. On Express use the default middleware. For Fastify and native Node use its raw ServerResponse mode (withFastify: true in 1.2.x). Call the helper from main.ts before listen and exercise the rendered reference and specification. For Scalar's inline bootstrap, generate a fresh cryptographic nonce for each docs HTML response, set a docs-only CSP allowing the nonce in script-src, and pass the same nonce to apiReference. Keep Helmet's remaining directives and headers. Use the renderer's nonce-compatible bundle and disable external default fonts. Confirm browser scripts can run under this policy."
+      }
+    },
+    "default": "none"
+  }
+}

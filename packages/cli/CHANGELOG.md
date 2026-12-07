@@ -1,5 +1,10 @@
 # create-better-nest
 
+## 2.0.0-rc.1
+
+- Scaffold a Nest API or a Next.js or TanStack Start workspace from pinned templates with `bn`. Choose `--mode agent` or the Codex `/better-nest` skill to build from current upstream integrations.
+- Both modes share choices for HTTP adapters, database and ORM, Better Auth, validation, API docs, response format, Posts, Docker and Git hooks.
+
 ## 0.5.0
 
 ### Minor Changes

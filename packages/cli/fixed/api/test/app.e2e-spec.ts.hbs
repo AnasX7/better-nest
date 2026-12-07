@@ -1,0 +1,17 @@
+import { start } from "./application.js";
+
+it("validates public requests", async () => {
+  const app = await start();
+  try {
+    const origin = await app.getUrl();
+    expect((await fetch(origin + "/api?name=BetterNest")).status).toBe(200);
+    expect((await fetch(origin + "/api?name=")).status).toBe(400);
+{{#if openapi}}
+    const response = await fetch(origin + "/openapi.json");
+    expect((await response.json()).paths).toHaveProperty("/health");
+    expect((await fetch(origin + "/docs")).status).toBe(200);
+{{/if}}
+  } finally {
+    await app.close();
+  }
+});

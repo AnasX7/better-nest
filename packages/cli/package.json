@@ -1,7 +1,7 @@
 {
   "name": "create-better-nest",
-  "version": "0.5.0",
-  "description": "A modern CLI tool for scaffolding production-grade NestJS applications with TypeScript, Fastify/Express, Drizzle/Mongoose ORM, Better Auth, and oRPC end-to-end type safety",
+  "version": "2.0.0-rc.1",
+  "description": "Scaffold NestJS APIs and full-stack TypeScript projects with fixed templates or a coding agent.",
   "author": "Anas <anas@example.com>",
   "license": "MIT",
   "homepage": "https://github.com/AnasX7/better-nest#readme",
@@ -39,6 +39,8 @@
   },
   "files": [
     "dist",
+    "agent",
+    "fixed",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
@@ -59,9 +61,14 @@
     "commander": "^15.0.0",
     "fs-extra": "^11.4.0",
     "giget": "^3.3.1",
+    "handlebars": "4.7.9",
     "picocolors": "^1.1.1",
     "tsdown": "^0.20.3",
     "typescript": "^6.0.3",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.11",
+    "yaml": "^2.9.0"
+  },
+  "dependencies": {
+    "smol-toml": "^1.9.1"
   }
 }

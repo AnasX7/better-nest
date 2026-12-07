@@ -4,13 +4,15 @@ import type { ProjectConfig } from '../types'
 
 export function composeMainContent(config: ProjectConfig): string {
   const isMonorepo = config.arch === 'monorepo'
-  const isFastify = config.http !== 'express'
+  const isFastify = config.http === 'fastify'
   const docs = config.docs || 'scalar'
   const isClassValidator = config.validation === 'class-validator'
 
   // Imports
   const imports: string[] = ["import { NestFactory } from '@nestjs/core'"]
 
+  if (config.http === 'node')
+    imports.push("import {NodeAdapter} from '@nestjs/platform-node'")
   if (isFastify) {
     imports.push(
       "import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify'",
@@ -63,12 +65,12 @@ export function composeMainContent(config: ProjectConfig): string {
     new FastifyAdapter(),
     {
       bufferLogs: true,
-      bodyParser: false,
+      bodyParser: ${config.auth === 'none'},
     },
   )`
-    : `  const app = await NestFactory.create(AppModule, {
+    : `  const app = await NestFactory.create(AppModule, ${config.http === 'node' ? 'new NodeAdapter(), ' : ''}{
     bufferLogs: true,
-    bodyParser: false,
+    bodyParser: ${config.auth === 'none'},
   })`
 
   // Middleware Registration

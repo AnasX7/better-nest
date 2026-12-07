@@ -5,5 +5,10 @@
   "trailingComma": "all",
   "printWidth": 80,
   "sortPackageJson": false,
-  "ignorePatterns": ["templates/**", "dist/**", "node_modules/**"]
+  "ignorePatterns": [
+    "templates/**",
+    "packages/cli/fixed/**/*.hbs",
+    "dist/**",
+    "node_modules/**"
+  ]
 }

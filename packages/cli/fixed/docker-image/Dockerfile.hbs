@@ -1,0 +1,68 @@
+FROM node:24-bookworm-slim AS base
+{{#if prismaBuild}}
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+{{/if}}
+WORKDIR /app
+
+FROM base AS manifests
+RUN npm install --global {{manager}}
+{{#if pnpm}}
+ENV npm_config_store_dir=/pnpm/store
+{{/if}}
+COPY package.json {{lockfile}}{{#if pnpm}} pnpm-workspace.yaml{{/if}} ./
+{{#if fullstack}}
+COPY apps/api/package.json apps/api/
+COPY apps/web/package.json apps/web/
+{{/if}}
+{{#if hooks}}
+COPY .husky/install.mjs .husky/install.mjs
+{{/if}}
+
+FROM manifests AS dependencies
+RUN --mount=type=cache,target={{cacheDir}} {{install}}
+COPY --chown=node:node . .
+WORKDIR {{workdir}}
+
+FROM dependencies AS build
+{{#if webImage}}
+ENV API_ORIGIN=http://api:3001
+{{#unless nitro}}
+ENV NEXT_OUTPUT=standalone
+{{/unless}}
+{{/if}}
+RUN {{#if prismaBuild}}DATABASE_URL=postgresql://build@localhost/build {{#if sessions}}BETTER_AUTH_URL=http://localhost BETTER_AUTH_SECRET=unused-local-build-placeholder-only {{/if}}{{/if}}{{pm}} run build
+
+{{#if migrate}}
+FROM build AS migrate
+USER node
+CMD ["{{pm}}", "run", "db:migrate"]
+
+{{/if}}
+{{#if apiImage}}
+FROM manifests AS production-deps
+RUN --mount=type=cache,target={{cacheDir}} {{prodInstall}}
+{{/if}}
+
+FROM base AS runtime
+ENV NODE_ENV=production
+{{#if apiImage}}
+COPY --from=production-deps --chown=node:node /app /app
+{{/if}}
+WORKDIR {{workdir}}
+{{#if apiImage}}
+COPY --from=build --chown=node:node {{workdir}}/dist ./dist
+USER node
+CMD ["node", "dist/main.js"]
+{{else}}
+{{#if nitro}}
+COPY --from=build --chown=node:node {{workdir}}/.output ./.output
+USER node
+CMD ["node", ".output/server/index.mjs"]
+{{else}}
+COPY --from=build --chown=node:node {{workdir}}/.next/standalone /app
+COPY --from=build --chown=node:node {{workdir}}/.next/static ./.next/static
+ENV HOSTNAME=0.0.0.0
+USER node
+CMD ["node", "server.js"]
+{{/if}}
+{{/if}}

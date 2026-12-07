@@ -28,7 +28,7 @@ export const docsRecipe: Recipe = {
         ])
       } else if (config.docs === 'swagger') {
         await removeDependencies(pkgPath, ['@scalar/nestjs-api-reference'])
-        if (config.http === 'express') {
+        if (config.http !== 'fastify') {
           await addDependencies(pkgPath, {
             'swagger-ui-express': '^5.0.1',
           })

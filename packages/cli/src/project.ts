@@ -15,10 +15,11 @@ export interface ProjectMeta {
   rootPath: string
   serverPath: string
   version?: string
+  recipeVersion?: number
   arch: Architecture
   http: HttpAdapter
-  db: Database
-  orm: Orm
+  db: Database | 'mongodb' | 'sqlite'
+  orm: Orm | 'mongoose'
   validation: ValidationLibrary
   api: 'orpc' | 'none'
   auth: 'better-auth' | 'none'
@@ -107,13 +108,15 @@ export async function loadProjectMeta(rootPath: string): Promise<ProjectMeta> {
   }
 
   // HTTP Adapter
-  const http: HttpAdapter = allDeps['@nestjs/platform-express']
-    ? 'express'
-    : 'fastify'
+  const http: HttpAdapter = allDeps['@nestjs/platform-node']
+    ? 'node'
+    : allDeps['@nestjs/platform-express']
+      ? 'express'
+      : 'fastify'
 
   // Database & ORM
-  let db: Database = 'none'
-  let orm: Orm = 'none'
+  let db: ProjectMeta['db'] = 'none'
+  let orm: ProjectMeta['orm'] = 'none'
 
   if (allDeps['@nestjs/mongoose'] || allDeps['mongoose']) {
     db = 'mongodb'
@@ -157,9 +160,6 @@ export async function loadProjectMeta(rootPath: string): Promise<ProjectMeta> {
   const addons: string[] = []
   if (await fs.pathExists(path.join(rootPath, 'docker-compose.yml'))) {
     addons.push('docker')
-  }
-  if (await fs.pathExists(path.join(rootPath, '.mcp.json'))) {
-    addons.push('mcp')
   }
   if (await fs.pathExists(path.join(rootPath, '.husky'))) {
     addons.push('husky')

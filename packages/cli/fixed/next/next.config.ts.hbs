@@ -1,0 +1,26 @@
+import type { NextConfig } from "next";
+
+const config: NextConfig = {
+{{#if docker}}
+  output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
+{{/if}}
+  async rewrites() {
+    const origin = process.env.API_ORIGIN ?? "http://localhost:3001";
+    return [
+      { source: "/api", destination: origin + "/api" },
+{{#if posts}}
+      { source: "/api/posts/:path*", destination: origin + "/api/posts/:path*" },
+{{/if}}
+{{#if openapi}}
+      { source: "/docs/:path*", destination: origin + "/docs/:path*" },
+      { source: "/openapi.json", destination: origin + "/openapi.json" },
+{{/if}}
+      { source: "/api/health", destination: origin + "/health" },
+{{#if sessions}}
+      { source: "/api/auth/:path*", destination: origin + "/api/auth/:path*" },
+      { source: "/api/me", destination: origin + "/api/me" },
+{{/if}}
+    ];
+  },
+};
+export default config;

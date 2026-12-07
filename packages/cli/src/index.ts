@@ -1,6 +1,9 @@
 #!/usr/bin/env node
+import { version } from '../package.json'
+import { httpOptions } from './http-adapters'
+import { preview, resume, verify } from './preview'
+import { skill } from './skill'
 import { handleAddCommand } from './commands/add'
-import { handleGenerateCommand } from './commands/generate'
 import {
   intro,
   outro,
@@ -13,7 +16,7 @@ import {
   spinner,
   note,
 } from '@clack/prompts'
-import { program } from 'commander'
+import { Option, program } from 'commander'
 import pc from 'picocolors'
 import path from 'path'
 import fs from 'fs-extra'
@@ -43,29 +46,37 @@ import {
 
 async function main() {
   const firstArg = process.argv[2]
+  if (firstArg === 'skill') return skill(process.argv.slice(3))
+  if (firstArg === 'preview') return preview(process.argv.slice(3))
+  if (firstArg === 'resume') return resume(process.argv.slice(3))
+  if (firstArg === 'verify') return verify(process.argv.slice(3))
   if (firstArg === 'add') {
     await handleAddCommand(process.argv[3])
     return
   }
   if (firstArg === 'g' || firstArg === 'generate') {
-    await handleGenerateCommand(process.argv[3], process.argv[4])
-    return
+    throw new Error(
+      'Better Nest resource generation was removed. Use nest generate inside your project.',
+    )
   }
-  if (firstArg === 'new') {
-    process.argv.splice(2, 1)
-  }
+  if (firstArg !== 'legacy')
+    return preview(process.argv.slice(firstArg === 'new' ? 3 : 2), 'fixed')
+  process.argv.splice(2, 1)
 
   printBanner()
 
   program
-    .name('better-nest')
+    .name('bn legacy')
     .description(
       'Better-Nest CLI (bn) - Scaffold and develop production-grade NestJS applications\n\n' +
         'Commands & Developer Workflows:\n' +
-        '  bn [projectName]               Scaffold a new Better-Nest project (default)\n' +
-        '  bn new [projectName]           Scaffold a new Better-Nest project\n' +
-        '  bn add <addon>                 Install & configure an addon (bullmq, cache, storage, docker, mcp, husky)\n' +
-        '  bn g <resource|co|s|mo> <name> Generate enterprise schematics (resource, controller, service, module)',
+        '  bn [projectName]               Scaffold from fixed v2 templates (default)\n' +
+        '  bn preview [projectName]        Build with a coding agent (v2 preview)\n' +
+        '  bn skill install codex          Install /better-nest for Codex\n' +
+        '  bn resume <projectName>         Continue a saved preview handoff\n' +
+        '  bn verify                       Run the one-time preview setup checks\n' +
+        '  bn legacy [projectName]        Scaffold a project from a v1 template\n' +
+        '  bn add <addon>                 Configure a legacy project addon (docker, husky)',
     )
     .argument('[projectName]', 'Name of the project')
     .option('--arch <architecture>', 'Architecture type (standalone, monorepo)')
@@ -78,35 +89,39 @@ async function main() {
       'Schema validation library (zod, class-validator)',
     )
     .option('--api <api>', 'API / Type-Safety transport (orpc, none)')
-    .option('--http <httpAdapter>', 'HTTP platform adapter (fastify, express)')
-    .option('--db <database>', 'Database (postgres, sqlite, mongodb, none)')
-    .option('--orm <orm>', 'ORM (drizzle, mongoose, none)')
+    .addOption(
+      new Option('--http <adapter>', 'Nest HTTP adapter').choices(
+        httpOptions.map((o) => o.value),
+      ),
+    )
+    .addOption(
+      new Option('--db <database>', 'Database').choices(['postgres', 'none']),
+    )
+    .addOption(
+      new Option('--orm <orm>', 'ORM, inferred from database').choices([
+        'drizzle',
+        'none',
+      ]),
+    )
     .option('--auth <authProvider>', 'Authentication (better-auth, none)')
     .option('--docs <apiDocs>', 'API documentation (scalar, swagger, none)')
     .option('--pm <packageManager>', 'Package manager (bun, pnpm, npm)')
-    .option(
-      '-a, --addons <addons...>',
-      'Addons to include (husky, docker, mcp)',
+    .addOption(
+      new Option('-a, --addons <addons...>', 'Legacy add-ons').choices(
+        getAddonOptions().map((o) => o.value),
+      ),
     )
     .option('--no-addons', 'Disable all addons')
     .option('--docker', 'Include Docker configuration')
     .option('--no-docker', 'Exclude Docker configuration')
     .option('--husky', 'Setup Husky pre-commit hooks')
     .option('--no-husky', 'Skip Husky setup')
-    .option('--mcp', 'Setup AI Agent / MCP configuration')
-    .option('--no-mcp', 'Skip MCP configuration')
-    .option('--bullmq', 'Include BullMQ & Redis queue setup')
-    .option('--no-bullmq', 'Skip BullMQ setup')
-    .option('--cache', 'Include @nestjs/cache-manager setup')
-    .option('--no-cache', 'Skip Cache Manager setup')
-    .option('--storage', 'Include Cloud Storage (S3 / R2 / MinIO) setup')
-    .option('--no-storage', 'Skip Cloud Storage setup')
     .option('--git', 'Initialize a git repository')
     .option('--no-git', 'Skip git repository initialization')
     .option('--install', 'Install dependencies')
     .option('--no-install', 'Skip dependency installation')
     .option('-y, --yes', 'Skip prompts and use defaults')
-    .version('0.5.0')
+    .version(version)
 
   program.parse()
 
@@ -306,24 +321,13 @@ async function main() {
 
   // 6. Resolve HTTP Platform Adapter
   let http: HttpAdapter = cliOpts.http as HttpAdapter
-  if (!http || !['fastify', 'express'].includes(http)) {
+  if (!http) {
     if (cliOpts.yes) {
       http = 'fastify'
     } else {
       const response = await select({
         message: 'Select HTTP platform adapter:',
-        options: [
-          {
-            value: 'fastify',
-            label: 'Fastify',
-            hint: 'Recommended - ultra-high throughput',
-          },
-          {
-            value: 'express',
-            label: 'Express',
-            hint: 'Standard NestJS compatibility',
-          },
-        ],
+        options: httpOptions,
       })
       if (isCancel(response)) {
         cancel('Operation cancelled.')
@@ -335,7 +339,7 @@ async function main() {
 
   // 7. Resolve Database & ORM
   let db: Database = cliOpts.db as Database
-  if (!db || !['postgres', 'sqlite', 'mongodb', 'none'].includes(db)) {
+  if (!db || !['postgres', 'none'].includes(db)) {
     if (cliOpts.yes) {
       db = 'postgres'
     } else {
@@ -346,16 +350,6 @@ async function main() {
             value: 'postgres',
             label: 'PostgreSQL',
             hint: 'Recommended with Drizzle ORM',
-          },
-          {
-            value: 'sqlite',
-            label: 'SQLite',
-            hint: 'Local file-based, zero configuration',
-          },
-          {
-            value: 'mongodb',
-            label: 'MongoDB',
-            hint: 'Document database with Mongoose (@nestjs/mongoose)',
           },
           { value: 'none', label: 'None', hint: 'Stateless / In-memory store' },
         ],
@@ -368,8 +362,9 @@ async function main() {
     }
   }
 
-  const orm: Orm =
-    db === 'mongodb' ? 'mongoose' : db === 'none' ? 'none' : 'drizzle'
+  const orm: Orm = db === 'none' ? 'none' : 'drizzle'
+  if (cliOpts.orm && cliOpts.orm !== orm)
+    throw new Error('Selected ORM does not match the database.')
 
   // 8. Resolve Authentication
   let auth: AuthProvider = cliOpts.auth as AuthProvider
@@ -479,10 +474,6 @@ async function main() {
   const hasSpecificAddonFlag =
     cliOpts.docker !== undefined ||
     cliOpts.husky !== undefined ||
-    cliOpts.mcp !== undefined ||
-    cliOpts.bullmq !== undefined ||
-    cliOpts.cache !== undefined ||
-    cliOpts.storage !== undefined ||
     cliOpts.addons !== undefined
 
   let selectedAddons: string[] = []
@@ -524,23 +515,6 @@ async function main() {
     selectedAddons = selectedAddons.filter((a) => a !== 'husky')
   if (cliOpts.husky === true && shouldGit && !selectedAddons.includes('husky'))
     selectedAddons.push('husky')
-  if (cliOpts.mcp === false)
-    selectedAddons = selectedAddons.filter((a) => a !== 'mcp')
-  if (cliOpts.mcp === true && !selectedAddons.includes('mcp'))
-    selectedAddons.push('mcp')
-  if (cliOpts.bullmq === false)
-    selectedAddons = selectedAddons.filter((a) => a !== 'bullmq')
-  if (cliOpts.bullmq === true && !selectedAddons.includes('bullmq'))
-    selectedAddons.push('bullmq')
-  if (cliOpts.cache === false)
-    selectedAddons = selectedAddons.filter((a) => a !== 'cache')
-  if (cliOpts.cache === true && !selectedAddons.includes('cache'))
-    selectedAddons.push('cache')
-  if (cliOpts.storage === false)
-    selectedAddons = selectedAddons.filter((a) => a !== 'storage')
-  if (cliOpts.storage === true && !selectedAddons.includes('storage'))
-    selectedAddons.push('storage')
-
   // 13. Resolve Install
   let shouldInstall: boolean =
     cliOpts.install !== undefined ? cliOpts.install : true
@@ -638,6 +612,4 @@ main().catch((err) => {
 })
 
 export { handleAddCommand } from './commands/add'
-export { handleGenerateCommand, generateResource } from './commands/generate'
 export * from './project'
-export * from './utils/naming'

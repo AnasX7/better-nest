@@ -1,0 +1,151 @@
+{
+  "build": {
+    "Nest CLI and official agent skills": "https://docs.nestjs.com/first-steps",
+    "Nest global prefix and route exclusions": "https://docs.nestjs.com/faq/global-prefix",
+    "Nest CLI options": "https://docs.nestjs.com/cli/usages",
+    "Nest testing": "https://docs.nestjs.com/fundamentals/testing",
+    "Nest environment validation": "https://docs.nestjs.com/techniques/configuration#schema-validation",
+    "Zod": "https://zod.dev",
+    "Zod documentation MCP": "https://mcp.inkeep.com/zod/mcp"
+  },
+  "posts": {
+    "Nest CRUD resource layout": "https://docs.nestjs.com/recipes/crud-generator",
+    "Nest controllers": "https://docs.nestjs.com/controllers"
+  },
+  "posts-drizzle": {
+    "Drizzle returning rows": "https://orm.drizzle.team/docs/update"
+  },
+  "posts-prisma": {
+    "Prisma CRUD": "https://www.prisma.io/docs/orm/prisma-client/queries/crud"
+  },
+  "posts-zod": {
+    "Zod objects and partial schemas": "https://zod.dev/api#objects"
+  },
+  "posts-class-validator": {
+    "Nest DTO validation": "https://docs.nestjs.com/techniques/validation"
+  },
+  "standard-responses": {
+    "Nest response mapping and interceptors": "https://docs.nestjs.com/interceptors#response-mapping",
+    "Nest exception filters": "https://docs.nestjs.com/exception-filters",
+    "Nest reflection and metadata": "https://docs.nestjs.com/fundamentals/execution-context#reflection-and-metadata",
+    "Nest file streaming": "https://docs.nestjs.com/techniques/streaming-files"
+  },
+  "no-database": {
+    "Nest controllers": "https://docs.nestjs.com/controllers"
+  },
+  "fastify": {
+    "Nest Fastify integration": "https://docs.nestjs.com/http/performance#fastify-adapter",
+    "Fastify": "https://fastify.dev/docs/latest/",
+    "Fastify Helmet plugin": "https://github.com/fastify/fastify-helmet"
+  },
+  "postgres-drizzle": {
+    "Drizzle with PostgreSQL": "https://orm.drizzle.team/docs/get-started/postgresql-new",
+    "Drizzle Kit generation": "https://orm.drizzle.team/docs/drizzle-kit-generate",
+    "Drizzle migrations": "https://orm.drizzle.team/docs/migrations",
+    "Drizzle Kit MCP": "https://orm.drizzle.team/docs/drizzle-kit-mcp"
+  },
+  "better-auth-admin-client": {
+    "Better Auth admin client": "https://www.better-auth.com/docs/plugins/admin#installation"
+  },
+  "better-auth-cross-subdomain-cookies": {
+    "Better Auth cross-subdomain cookies": "https://www.better-auth.com/docs/concepts/cookies#cross-subdomain-cookies"
+  },
+  "better-auth-jwt": {
+    "Better Auth JWT plugin": "https://www.better-auth.com/docs/plugins/jwt"
+  },
+  "better-auth-jwt-client": {
+    "Better Auth JWT client": "https://www.better-auth.com/docs/plugins/jwt#retrieve-the-token"
+  },
+  "better-auth-admin": {
+    "Better Auth admin plugin": "https://www.better-auth.com/docs/plugins/admin"
+  },
+  "better-auth-bearer": {
+    "Better Auth bearer plugin": "https://www.better-auth.com/docs/plugins/bearer"
+  },
+  "better-auth": {
+    "Better Auth CLI": "https://better-auth.com/docs/concepts/cli",
+    "Nest integration maintainer": "https://github.com/ThallesP/nestjs-better-auth",
+    "Nest integration": "https://better-auth.com/docs/integrations/nestjs",
+    "Agent resource directory": "https://better-auth.com/docs/ai-resources",
+    "Official skills": "https://github.com/better-auth/skills",
+    "Documentation MCP": "https://mcp.better-auth.com/mcp"
+  },
+  "better-auth-client": {
+    "Better Auth React client setup": "https://better-auth.com/docs/installation#create-client-instance"
+  },
+  "express": {
+    "Nest Express adapter": "https://docs.nestjs.com/http/performance#express-adapter",
+    "Express documentation": "https://expressjs.com/"
+  },
+  "node": {
+    "Nest native Node adapter": "https://docs.nestjs.com/http/performance#node-adapter",
+    "Node HTTP API": "https://nodejs.org/api/http.html"
+  },
+  "fullstack": {
+    "Turborepo workspace structure": "https://turborepo.dev/docs/crafting-your-repository/structuring-a-repository",
+    "Turbo tasks": "https://turborepo.dev/docs/crafting-your-repository/configuring-tasks"
+  },
+  "next": {
+    "Next CLI": "https://nextjs.org/docs/app/api-reference/cli/create-next-app",
+    "Next rewrites": "https://nextjs.org/docs/app/api-reference/config/next-config-js/rewrites",
+    "Next developer MCP": "https://nextjs.org/docs/app/guides/mcp"
+  },
+  "next-auth": {
+    "Next.js Proxy convention": "https://nextjs.org/docs/app/getting-started/proxy",
+    "Better Auth route protection": "https://better-auth.com/docs/integrations/next#auth-protection"
+  },
+  "tanstack-start": {
+    "TanStack CLI": "https://tanstack.com/cli/latest/docs/cli-reference",
+    "Start server routes": "https://tanstack.com/start/latest/docs/framework/react/guide/server-routes",
+    "Start hosting": "https://tanstack.com/start/latest/docs/framework/react/guide/hosting",
+    "TanStack Intent skills": "https://tanstack.com/intent/latest/docs/overview",
+    "TanStack documentation commands and MCP migration": "https://tanstack.com/cli/latest/docs/mcp-migration"
+  },
+  "tanstack-start-auth": {
+    "Start server functions": "https://tanstack.com/start/latest/docs/framework/react/guide/server-functions",
+    "Authenticated routes": "https://tanstack.com/router/latest/docs/framework/react/guide/authenticated-routes"
+  },
+  "better-auth-drizzle": {
+    "Drizzle adapter": "https://better-auth.com/docs/adapters/drizzle"
+  },
+  "better-auth-prisma": {
+    "Better Auth Prisma adapter": "https://better-auth.com/docs/adapters/prisma"
+  },
+  "postgres-prisma": {
+    "Prisma ORM 7": "https://www.prisma.io/docs/orm/v7",
+    "Multi-file Prisma schema layout": "https://www.prisma.io/docs/orm/v7/prisma-schema/overview/location",
+    "NestJS Prisma service": "https://docs.nestjs.com/recipes/prisma",
+    "Prisma CLI v7": "https://www.prisma.io/docs/cli/v7",
+    "Official skills": "https://github.com/prisma/skills",
+    "Prisma MCP": "https://www.prisma.io/docs/ai/tools/mcp-server"
+  },
+  "better-auth-node": {
+    "Nest integration middleware at the tested release": "https://github.com/ThallesP/nestjs-better-auth/blob/99d4a94e941e85ce98ddebec6d83b03a297da545/src/auth-module.ts"
+  },
+  "api-defaults": {
+    "Nest rate limiting": "https://docs.nestjs.com/security/rate-limiting",
+    "Nest Helmet integration": "https://docs.nestjs.com/security/helmet",
+    "Nest Pino integration": "https://github.com/iamolegga/nestjs-pino",
+    "Pino HTTP request logging": "https://github.com/pinojs/pino-http"
+  },
+  "openapi": {
+    "Nest OpenAPI setup options": "https://docs.nestjs.com/openapi/introduction#setup-options"
+  },
+  "docker": {
+    "Docker build best practices": "https://docs.docker.com/build/building/best-practices/",
+    "Docker build cache": "https://docs.docker.com/build/cache/optimize/",
+    "Official Node images": "https://github.com/nodejs/docker-node"
+  },
+  "docker-postgres": {
+    "Compose startup order": "https://docs.docker.com/compose/how-tos/startup-order/",
+    "Official PostgreSQL images": "https://hub.docker.com/_/postgres"
+  },
+  "docker-workspace": {
+    "Turborepo Docker builds": "https://turborepo.com/docs/guides/tools/docker",
+    "Compose service networking": "https://docs.docker.com/compose/how-tos/networking/"
+  },
+  "hooks": {
+    "Husky setup and CI": "https://typicode.github.io/husky/how-to.html",
+    "lint-staged configuration and partially staged files": "https://github.com/lint-staged/lint-staged#readme"
+  }
+}

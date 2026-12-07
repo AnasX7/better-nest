@@ -1,0 +1,109 @@
+{{#if standard}}
+import { ResponseMessage } from './common/decorators/response-message.decorator.js'
+{{#if openapi}}
+import { ApiResponse } from '@nestjs/swagger'
+{{/if}}
+{{/if}}
+import { Controller, Get, Inject, Query } from "@nestjs/common";
+{{#if sessions}}
+import { AllowAnonymous, Session, type UserSession } from "@thallesp/nestjs-better-auth";
+{{/if}}
+{{#if zod}}
+import { z } from "zod";
+{{else}}
+import { IsOptional, IsString, Length } from "class-validator";
+{{/if}}
+import { AppService } from "./app.service.js";
+
+{{#if zod}}
+const greeting = z.object({
+  name: z.string().trim().min(1).max(80).optional(),
+});
+{{else}}
+class GreetingQuery {
+  @IsOptional() @IsString() @Length(1, 80) name?: string;
+}
+{{/if}}
+
+@Controller()
+export class AppController {
+  constructor(@Inject(AppService) private readonly appService: AppService) {}
+
+{{#if standard}}
+{{#if openapi}}
+  @ApiResponse({
+    status: 200,
+    content: {
+      "application/json": {
+        schema: {
+          type: "object",
+          required: ["message", "data"],
+          properties: { message: { type: "string" }, data: { type: "string" } },
+        },
+        example: { message: "Greeting retrieved", data: "Hello World!" },
+      },
+    },
+  })
+  @ApiResponse({
+    status: 400,
+    content: {
+      "application/json": {
+        schema: {
+          type: "object",
+          required: ["message", "errors"],
+          properties: {
+            message: { type: "string" },
+            errors: {
+              type: "array",
+              items: {
+                type: "object",
+                properties: { field: { type: "string" }, message: { type: "string" } },
+              },
+            },
+          },
+        },
+        example: {
+          message: "Validation failed",
+          errors: [{ field: "name", message: "Name must contain 1\u201380 characters" }],
+        },
+      },
+    },
+  })
+{{/if}}
+  @ResponseMessage("Greeting retrieved")
+{{/if}}
+  @Get()
+{{#if sessions}}
+  @AllowAnonymous()
+{{/if}}
+  getHello({{#if zod}}@Query({ schema: greeting }) query: z.infer<typeof greeting>{{else}}@Query() query: GreetingQuery{{/if}} = {}): string {
+    return this.appService.getHello(query.name);
+  }
+
+{{#if sessions}}
+{{#if standard}}
+{{#if openapi}}
+  @ApiResponse({
+    status: 200,
+    content: {
+      "application/json": {
+        schema: {
+          type: "object",
+          required: ["message", "data"],
+          properties: {
+            message: { type: "string" },
+            data: { type: "object", properties: { email: { type: "string" } } },
+          },
+        },
+        example: { message: "OK", data: { email: "user@example.org" } },
+      },
+    },
+  })
+{{/if}}
+{{/if}}
+  @Get("me")
+  me(@Session() session: UserSession) {
+    return { email: session.user.email };
+  }
+{{/if}}
+}

@@ -3,7 +3,7 @@ import fs from 'fs-extra'
 import type { ProjectConfig } from '../types'
 
 export function composeAppE2eSpecContent(config: ProjectConfig): string {
-  const isFastify = config.http !== 'express'
+  const isFastify = config.http === 'fastify'
   const hasDb = config.db !== 'none'
   const docs = config.docs || 'scalar'
 
@@ -14,6 +14,8 @@ export function composeAppE2eSpecContent(config: ProjectConfig): string {
     "import { Test, TestingModule } from '@nestjs/testing'",
   ]
 
+  if (config.http === 'node')
+    imports.push("import {NodeAdapter} from '@nestjs/platform-node'")
   if (isFastify) {
     imports.push(
       "import { FastifyAdapter, type NestFastifyApplication } from '@nestjs/platform-fastify'",
@@ -26,18 +28,9 @@ export function composeAppE2eSpecContent(config: ProjectConfig): string {
   }
 
   if (hasDb) {
-    if (config.db === 'mongodb') {
-      imports.push(
-        "import { MongooseHealthIndicator } from '@nestjs/terminus'",
-        "import { DatabaseModule } from '@/database/database.module'",
-        "import { DatabaseService } from '@/database/database.service'",
-        "import { PostsModule } from '@/posts/posts.module'",
-      )
-    } else {
-      imports.push(
-        "import { DatabaseService } from '@/database/database.service'",
-      )
-    }
+    imports.push(
+      "import { DatabaseService } from '@/database/database.service'",
+    )
   }
 
   imports.push("import { AppModule } from '@/app.module'")
@@ -45,27 +38,7 @@ export function composeAppE2eSpecContent(config: ProjectConfig): string {
   const appType = isFastify ? 'NestFastifyApplication' : 'INestApplication'
 
   const dbMock = hasDb
-    ? config.db === 'mongodb'
-      ? `\n      .overrideModule(DatabaseModule)
-      .useModule({
-        module: class MockDatabaseModule {},
-        providers: [
-          {
-            provide: DatabaseService,
-            useValue: { connection: { readyState: 1 } },
-          },
-        ],
-        exports: [DatabaseService],
-      })
-      .overrideModule(PostsModule)
-      .useModule({
-        module: class MockPostsModule {},
-      })
-      .overrideProvider(MongooseHealthIndicator)
-      .useValue({
-        pingCheck: vi.fn().mockResolvedValue({ database: { status: 'up' } }),
-      })`
-      : `\n      .overrideProvider(DatabaseService)
+    ? `\n      .overrideProvider(DatabaseService)
       .useValue({
         db: {
           execute: vi.fn().mockResolvedValue([{ 1: 1 }]),
@@ -87,7 +60,7 @@ export function composeAppE2eSpecContent(config: ProjectConfig): string {
     })
     await app.init()
     await app.getHttpAdapter().getInstance().ready()`
-    : `    app = moduleFixture.createNestApplication()
+    : `    app = moduleFixture.createNestApplication(${config.http === 'node' ? 'new NodeAdapter()' : ''})
     app.setGlobalPrefix('api', {
       exclude: ${excludePrefix},
     })

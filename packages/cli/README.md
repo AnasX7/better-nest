@@ -7,22 +7,78 @@ The ultimate CLI tool for scaffolding modern, production-ready NestJS applicatio
 
 ---
 
-## ✨ Features & Architecture
+## Try v2.0.0-rc.1
+
+Use Node.js 24 LTS. To try the fixed templates once, run:
+
+```sh
+npx create-better-nest@2.0.0-rc.1 my-app
+```
+
+For the Codex app, install the CLI and skill:
+
+```sh
+npm install --global create-better-nest@2.0.0-rc.1
+bn skill install codex
+```
+
+Open a Codex chat in the parent folder of your new project and select `/better-nest`. The skill presents the CLI choices and starts agent mode after your review. The npm `rc` tag tracks release candidates.
+
+## Scaffold modes
+
+`bn my-app` and `bn new my-app` use fixed templates bundled with the CLI. Use `bn my-app --mode agent` to build with official initializers and an agent. The Codex skill selects agent mode automatically. The existing `bn preview my-app` command also selects agent mode.
+
+Both modes support standalone API or full-stack Turborepo with Next.js or TanStack Start, Express/Fastify/native Node, PostgreSQL with Drizzle or Prisma 7, optional Better Auth, Zod or class-validator, optional Swagger UI or Scalar, npm/pnpm/Bun and Prettier or Oxfmt with Oxlint.
+
+```sh
+bn my-api --mode fixed --http node --orm prisma --docs swagger --yes
+bn my-app --mode agent --setup fullstack --frontend next
+bn my-api --db none
+```
+
+Both modes offer **No database** (`--db none`). This skips the ORM and Better Auth questions. The API serves `/health` without external services.
+
+Application routes use a global `/api` prefix. The public greeting is `GET /api` and the selected Better Auth session example is `GET /api/me`. Health, docs and Better Auth keep their existing URLs.
+
+Enable Better Auth’s bearer plugin with `--bearer yes` (default `no`). API clients can use the sign-in response’s `set-auth-token` header to authenticate with `Authorization: Bearer <token>`. Browser sessions use cookies.
+
+With Better Auth, enable user administration with `--admin yes` (default `no`). The generated README shows how to grant the first admin role to an existing account. New signups receive the user role.
+
+With Better Auth, select `--jwt yes` to issue signed JWTs for other services (default `no`). A signed-in client requests a token from `/api/auth/token` and a consuming service verifies it with the public keys at `/api/auth/jwks`. This choice is independent of admin and bearer tokens.
+
+Opt into Husky and lint-staged with `--hooks yes` (default `no`). One root pre-commit hook runs Oxlint fixes and the selected formatter on staged files. The CLI and Codex skill skip this choice with `--no-git`.
+
+Select `--docker yes` to include application Dockerfiles and Compose. The default is `no`. Images use the selected package manager and root lockfile. PostgreSQL setups include a migration service. Full-stack setups publish the web app and proxy API requests internally.
+
+Select `--cross-subdomain-cookies yes` with Better Auth to configure shared sign-in across sibling subdomains. The default is `no`. The generated README shows how to set a deployment cookie domain and exact trusted origins. Local development uses host-only cookies by default.
+
+PostgreSQL projects can include a shared Posts CRUD example with `--posts yes` (default `no`). All five routes under `/api/posts` require a session when Better Auth is selected. With authentication disabled they are public.
+
+Both modes offer `--responses native|standard`. Native Nest responses are the default. With `--responses standard`, JSON endpoints return `{ message, data }`, validation errors include field/message pairs, and health checks and Better Auth endpoints use their native formats. A signed-in user's email is at `data.email` on `GET /api/me`.
+
+Generated APIs include structured Pino request logs, Helmet headers, and a global Nest throttler. The default is 100 requests per client per controller handler in 60 seconds, with counters local to each server process. Configure the API with `RATE_LIMIT_MAX` and `RATE_LIMIT_TTL_MS`. If you select Swagger or Scalar, `/docs` and `/openapi.json` are available locally. Set `ENABLE_DOCS=true` to expose them with `NODE_ENV=production`.
+
+Both modes offer the same stack choices. Fixed mode uses pinned direct dependencies, writes the selected manager’s lockfile, and sets up a local environment. See the generated README for migrations and startup. Use `--no-install` for a lockfile-only scaffold. In fixed mode, `--agent codex|claude|cursor` selects the client for project MCP configuration. Installed builds also add the upstream Nest skills and the skills for selected auth and ORM integrations. The v1 workflow is available via `bn legacy <name>`.
+
+## Agent-first preview
+
+To start in the Codex app, run `bn skill install codex` once on the machine where Codex runs. Open a chat in the parent folder, type `/better-nest` and select the skill (or mention `$better-nest`). The agent reads the installed CLI's options with `bn --mode agent --choices-json`, presents native choices when available, and builds in the same chat after one review. Keep `bn` on the agent's PATH. After a CLI upgrade, use `bn skill install codex --force` to refresh the installed skill.
+
+Run `bn preview my-api` for a standalone Nest REST API with Express, Fastify or native Node HTTP with PostgreSQL. Choose `--orm drizzle|prisma` (Drizzle by default, or Prisma ORM 7), `--pm npm|pnpm|bun`, `--formatter oxfmt|prettier`, `--validation zod|class-validator` and `--docs none|swagger|scalar`. Standalone setups run focused checks using the installed dependencies. Add `--full-verify` for a clean install and the full suite. All setups use Oxlint. Nest Config, the selected ORM and Better Auth share the same Zod environment schema. Choose Better Auth email/password sessions or no auth. Use `bn resume my-api` from the parent directory to continue interrupted setup. For a full-stack Turborepo, use `bn preview my-app --setup fullstack` with Nest in apps/api and your frontend in apps/web. Select TanStack Start using `--frontend tanstack-start` or Next.js using `--frontend next`. The agent runs the setup checks once and removes the Git-ignored `.better-nest/` directory on success. Run the selected manager’s dev command from the workspace root. Select the MCP client with `--agent codex|claude|cursor|other`. Use `--handoff` to get instructions inside an existing agent session.
+
+## Legacy features and architecture
 
 | Capability            | Options Supported                                                                                    |
 | :-------------------- | :--------------------------------------------------------------------------------------------------- |
 | **Architecture**      | **Standalone API** (single package) or **Turborepo Monorepo** (`apps/` & `packages/`)                |
-| **HTTP Platform**     | **Fastify** (blazing fast default) or **Express**                                                    |
+| **HTTP Platform**     | **Fastify**, **Express** or **native Node HTTP**                                                     |
 | **Type-Safety & RPC** | **oRPC** (contract-first router with `@orpc/contract` & inferred client) or **REST**                 |
-| **Database & ODM**    | **PostgreSQL** / **SQLite** (via Drizzle ORM) or **MongoDB** (via `@nestjs/mongoose` + `mongoose`)   |
+| **Database & ODM**    | **PostgreSQL** with Drizzle, or no database                                                          |
 | **Validation**        | **Zod** (Standard Schema pipe) or **class-validator** (classic NestJS `ValidationPipe`)              |
-| **Authentication**    | **Better Auth** (with native Drizzle or MongoDB adapters) or **None**                                |
+| **Authentication**    | **Better Auth** (with Drizzle) or **None**                                                           |
 | **API Documentation** | **Scalar** (modern interactive API reference) or **Swagger UI**                                      |
 | **Frontend**          | **Next.js 16 App Router**, **TanStack Start**, **TanStack Router SPA** (Vite 8), or **Pure Backend** |
-| **Background Jobs**   | **BullMQ Addon** (Redis-backed queues & workers via `@nestjs/bullmq`)                                |
-| **Caching**           | **Cache Manager Addon** (`@nestjs/cache-manager` in-memory/global caching)                           |
-| **Cloud Storage**     | **Cloud Storage Addon** (`@aws-sdk/client-s3` for S3 / R2 / MinIO)                                   |
-| **Containerization**  | **Docker Addon** (multi-stage Dockerfile + Docker Compose with Postgres/Mongo/Redis/MinIO)           |
+| **Containerization**  | **Docker Addon** (multi-stage Dockerfile + Docker Compose with PostgreSQL)                           |
 | **Tooling & Quality** | **Oxlint** + **Oxfmt** (Rust-based linter/formatter) & **Vitest** for fast unit/e2e testing          |
 
 ---
@@ -53,16 +109,14 @@ Follow the interactive prompts to customize your stack.
 Pass flags directly for scripted or CI environments:
 
 ```bash
-# Fullstack Turborepo with Next.js 16, oRPC, MongoDB, and MinIO Storage
-bun create better-nest@latest my-app \
+# Fullstack Turborepo with Next.js, oRPC and PostgreSQL
+bn legacy my-app \
   --arch monorepo \
   --frontend next \
   --api orpc \
-  --db mongodb \
+  --db postgres \
   --auth better-auth \
   --docs scalar \
-  --bullmq \
-  --storage \
   --docker \
   --pm bun \
   --git \
@@ -71,15 +125,13 @@ bun create better-nest@latest my-app \
 
 ```bash
 # Standalone Backend with Fastify, Drizzle (PostgreSQL), and Class-Validator
-bun create better-nest@latest my-api \
+bn legacy my-api \
   --arch standalone \
   --http fastify \
   --validation class-validator \
   --db postgres \
   --auth better-auth \
   --docs scalar \
-  --cache \
-  --storage \
   --docker \
   --pm bun \
   --install
@@ -87,24 +139,15 @@ bun create better-nest@latest my-api \
 
 ---
 
-## 🛠️ Ongoing Developer Workflow (`better-nest` / `bn`)
+## Legacy CLI workflow (`better-nest` / `bn`)
 
 `better-nest` is more than an initial scaffolding generator—it is an ongoing developer companion throughout your project's lifecycle. You can invoke commands with `better-nest` or the shorthand **`bn`**.
 
-### 1. Dynamic Addon Installation (`bn add <addon>`)
+### Dynamic Addon Installation (`bn add <addon>`)
 
 Install and configure modules into an existing project at any time:
 
 ```bash
-# Add BullMQ background queues & Redis
-bn add bullmq
-
-# Add S3 / MinIO Cloud Storage
-bn add storage
-
-# Add Cache Manager
-bn add cache
-
 # Add Docker multi-stage build & Docker Compose
 bn add docker
 ```
@@ -113,66 +156,31 @@ The CLI automatically installs required dependencies using your detected package
 
 ---
 
-### 2. Next-Gen Enterprise Schematics (`bn g resource <name>`)
+## Legacy CLI flags
 
-Generate full-stack, production-grade resources tailored to your exact architecture:
-
-```bash
-# Generate a complete CRUD resource
-bn g resource product
-# Or using shorthand alias:
-bn g res product
-```
-
-Unlike default Nest schematics, `better-nest g resource` automatically creates:
-
-- **Database Schema**: Drizzle table (`pgTable` / `sqliteTable`) or Mongoose schema with `@Schema()` and `@Prop()`.
-- **Validation DTOs**: Zod / Standard Schema schemas (`create-*.dto.ts`, `update-*.dto.ts`) or class-validator DTOs based on project configuration.
-- **Service with DI**: Injects database connection or model with CRUD logic.
-- **Controller**: Decorated with `@ApiTags`, `@ApiOperation`, and OpenAPI specs.
-- **Module**: Declarative NestJS module automatically wired into `AppModule`.
-- **Shared Router Contract**: In Turborepo monorepos, exports router contract in `@repo/contracts` for end-to-end oRPC type safety.
-- **Vitest Unit Specs**: Ready-to-run test suite using Vitest.
-
-Granular schematics are also supported:
-
-```bash
-bn g controller <name>   # Generates controller
-bn g service <name>      # Generates service + Vitest spec
-bn g module <name>       # Generates module and registers in AppModule
-```
+| Flag                       | Values                                              | Description                                       | Default               |
+| :------------------------- | :-------------------------------------------------- | :------------------------------------------------ | :-------------------- |
+| `[projectName]`            | `string`                                            | Directory name for the new project                | `my-nest-app`         |
+| `--arch`                   | `standalone`, `monorepo`                            | Architecture type                                 | Interactive prompt    |
+| `--frontend`               | `next`, `tanstack-start`, `tanstack-router`, `none` | Frontend application framework                    | `next`                |
+| `--api`                    | `orpc`, `none`                                      | End-to-end type safety transport                  | `orpc`                |
+| `--validation`             | `zod`, `class-validator`                            | DTO and schema validation library                 | `zod`                 |
+| `--http`                   | `fastify`, `express`, `node`                        | NestJS HTTP platform adapter                      | `fastify`             |
+| `--db`                     | `postgres`, `none`                                  | Database backend                                  | `postgres`            |
+| `--orm`                    | `drizzle`, `none`                                   | ORM / ODM library                                 | Inferred from `--db`  |
+| `--auth`                   | `better-auth`, `none`                               | Dual-world Better Auth (Sessions + Bearer + JWT)  | `better-auth`         |
+| `--docs`                   | `scalar`, `swagger`, `none`                         | Interactive API documentation                     | `scalar`              |
+| `--pm`                     | `bun`, `pnpm`, `npm`                                | Package manager                                   | Detected from runtime |
+| `-a, --addons`             | `string[]`                                          | Addons list (`husky`, `docker`)                   | Default enabled       |
+| `--docker / --no-docker`   | `boolean`                                           | Include multi-stage Dockerfile and Docker Compose | `true`                |
+| `--husky / --no-husky`     | `boolean`                                           | Setup Git hooks with Husky and lint-staged        | `true` (if git)       |
+| `--git / --no-git`         | `boolean`                                           | Initialize a git repository                       | `true`                |
+| `--install / --no-install` | `boolean`                                           | Automatically install dependencies                | `true`                |
+| `-y, --yes`                | `boolean`                                           | Skip all prompts and accept defaults              | `false`               |
 
 ---
 
-## 📖 CLI Flag Reference
-
-| Flag                       | Values                                              | Description                                                          | Default               |
-| :------------------------- | :-------------------------------------------------- | :------------------------------------------------------------------- | :-------------------- |
-| `[projectName]`            | `string`                                            | Directory name for the new project                                   | `my-nest-app`         |
-| `--arch`                   | `standalone`, `monorepo`                            | Architecture type                                                    | Interactive prompt    |
-| `--frontend`               | `next`, `tanstack-start`, `tanstack-router`, `none` | Frontend application framework                                       | `next`                |
-| `--api`                    | `orpc`, `none`                                      | End-to-end type safety transport                                     | `orpc`                |
-| `--validation`             | `zod`, `class-validator`                            | DTO and schema validation library                                    | `zod`                 |
-| `--http`                   | `fastify`, `express`                                | NestJS HTTP platform adapter                                         | `fastify`             |
-| `--db`                     | `postgres`, `sqlite`, `mongodb`, `none`             | Database backend                                                     | `postgres`            |
-| `--orm`                    | `drizzle`, `mongoose`, `none`                       | ORM / ODM library                                                    | Inferred from `--db`  |
-| `--auth`                   | `better-auth`, `none`                               | Dual-world Better Auth (Sessions + Bearer + JWT)                     | `better-auth`         |
-| `--docs`                   | `scalar`, `swagger`, `none`                         | Interactive API documentation                                        | `scalar`              |
-| `--pm`                     | `bun`, `pnpm`, `npm`                                | Package manager                                                      | Detected from runtime |
-| `-a, --addons`             | `string[]`                                          | Addons list (`husky`, `docker`, `mcp`, `bullmq`, `cache`, `storage`) | Default enabled       |
-| `--docker / --no-docker`   | `boolean`                                           | Include multi-stage Dockerfile and Docker Compose                    | `true`                |
-| `--husky / --no-husky`     | `boolean`                                           | Setup Git hooks with Husky and lint-staged                           | `true` (if git)       |
-| `--mcp / --no-mcp`         | `boolean`                                           | AI Agent Model Context Protocol config (`.mcp.json`)                 | `true`                |
-| `--bullmq / --no-bullmq`   | `boolean`                                           | BullMQ & Redis queue setup with sample worker                        | `false`               |
-| `--cache / --no-cache`     | `boolean`                                           | Cache Manager setup with `@nestjs/cache-manager`                     | `false`               |
-| `--storage / --no-storage` | `boolean`                                           | Cloud Storage setup with `@aws-sdk/client-s3` (MinIO/S3)             | `false`               |
-| `--git / --no-git`         | `boolean`                                           | Initialize a git repository                                          | `true`                |
-| `--install / --no-install` | `boolean`                                           | Automatically install dependencies                                   | `true`                |
-| `-y, --yes`                | `boolean`                                           | Skip all prompts and accept defaults                                 | `false`               |
-
----
-
-## 🔐 Dual-World Authentication (Web Sessions & Bearer/JWT)
+## Legacy authentication (Web Sessions & Bearer/JWT)
 
 `better-nest` integrates **Better Auth** with a dual-world architecture configured out of the box:
 
@@ -181,43 +189,6 @@ bn g module <name>       # Generates module and registers in AppModule
 - **Stateless JWT Cookie Cache**: Configured with `session.cookieCache` (`strategy: 'jwt'`) and `maxAge: 5 * 60` (5 minutes). Repeated requests verify signatures in CPU memory (<0.1ms) with **zero database queries**.
 - **RFC JWT & JWKS Endpoint**: The `jwt({ sessionCookieCache: true })` plugin exposes `GET /api/auth/token` (signed JWT) and `GET /api/auth/jwks` (public key sets) for downstream microservices and API gateways.
 - **Unified NestJS Guards**: Use standard `@thallesp/nestjs-better-auth` decorators (`@Session()`, `@Roles()`, `@AllowAnonymous()`) identically across web, mobile, and microservices.
-
----
-
-## 🧩 Addons Deep Dive
-
-### 1. BullMQ (`--bullmq`)
-
-- Installs `@nestjs/bullmq`, `bullmq`, and `ioredis`.
-- Generates a sample queue processor (`sample.processor.ts`) and queue module (`jobs.module.ts`).
-- Configures dynamic environment variables (`REDIS_HOST`, `REDIS_PORT`).
-- When combined with `--docker`, adds a production-ready `redis:7-alpine` container with automated health checks to `docker-compose.yml`.
-
-### 2. Cache Manager (`--cache`)
-
-- Installs `@nestjs/cache-manager` and `cache-manager`.
-- Registers a global `CacheModule` with configurable TTL for endpoint caching and controller interceptors.
-
-### 3. Cloud Storage (`--storage`)
-
-- Installs `@aws-sdk/client-s3` and `@aws-sdk/s3-request-presigner`.
-- Provides an injectable `StorageService` with `upload`, `getPresignedUploadUrl`, `getPresignedDownloadUrl`, and `delete`.
-- Works out-of-the-box with AWS S3, Cloudflare R2, MinIO, and Supabase Storage.
-- When combined with `--docker`, adds a local `minio` container with web console on port 9001 and API on port 9000.
-
-### 4. Docker & Compose (`--docker`)
-
-- Generates multi-stage Dockerfiles optimized for production.
-- Docker Compose tailored to your stack:
-  - **PostgreSQL**: `postgres:17-alpine` with healthcheck & `pgdata` volume.
-  - **MongoDB**: `mongo:7-jammy` with `mongosh` healthcheck & `mongodata` volume.
-  - **Redis**: `redis:7-alpine` with healthcheck & `redisdata` volume (when BullMQ is selected).
-  - **MinIO**: `minio/minio` with healthcheck & `miniodata` volume (when Cloud Storage is selected).
-
-### 5. AI Agent / MCP (`--mcp`)
-
-- Configures `.mcp.json` following the Model Context Protocol standard.
-- Compatible with Claude Code, Antigravity, Cursor, and Windsurf out of the box.
 
 ---
 

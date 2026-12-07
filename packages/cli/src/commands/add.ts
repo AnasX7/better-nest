@@ -13,6 +13,23 @@ import { getInstallCommand } from '../utils/pm'
 export async function handleAddCommand(addonArg?: string): Promise<void> {
   intro(pc.bgCyan(pc.black(' better-nest add ')))
 
+  // A full-stack preview can be entered from either app workspace.
+  for (
+    let dir = process.cwd();
+    dir !== path.dirname(dir);
+    dir = path.dirname(dir)
+  ) {
+    if (await fs.pathExists(path.join(dir, 'better-nest.json'))) break
+    const pkg = await fs
+      .readJson(path.join(dir, 'package.json'))
+      .catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error
+      })
+    if (['fixed', 'agent-first'].includes(pkg?.betterNest))
+      throw new Error(
+        'bn add is a legacy command. Choose API documentation while scaffolding this project.',
+      )
+  }
   const rootPath = await findProjectRoot()
   if (!rootPath) {
     cancel(
@@ -22,6 +39,14 @@ export async function handleAddCommand(addonArg?: string): Promise<void> {
   }
 
   const meta = await loadProjectMeta(rootPath)
+  if (meta.recipeVersion !== undefined)
+    throw new Error(
+      'bn add is a legacy command. The agent-first preview currently offers no selectable add-ons.',
+    )
+  if (meta.db !== 'postgres' && meta.db !== 'none')
+    throw new Error(
+      'This database is no longer supported by the legacy add-on installer.',
+    )
   let targetAddonId = addonArg
 
   if (!targetAddonId) {

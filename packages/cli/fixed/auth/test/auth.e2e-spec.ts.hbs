@@ -1,0 +1,52 @@
+import { start } from "./application.js";
+import { randomUUID } from "node:crypto";
+import { readCliEnv } from "../src/config/env.cli.js";
+it("signs up and authenticates a session cookie", async () => {
+  const app = await start();
+  try {
+    const url = await app.getUrl();
+    expect((await fetch(url + "/api/me")).status).toBe(401);
+    const email = randomUUID() + "@example.org";
+    const password = randomUUID();
+    for (const action of ["sign-up", "sign-in"]) {
+      const res = await fetch(url + "/api/auth/" + action + "/email", {
+        method: "POST",
+        headers: { origin: readCliEnv().BETTER_AUTH_URL, "content-type": "application/json" },
+        body: JSON.stringify({ email, name: "Test", password }),
+      });
+      expect(res.status).toBe(200);
+{{#if bearer}}
+      if (action === "sign-in") {
+        const token = res.headers.get("set-auth-token");
+        expect(Boolean(token)).toBe(true);
+        const who = await fetch(url + "/api/me", { headers: { authorization: "Bearer " + token } });
+        expect(who.status).toBe(200);
+        expect((await who.json()){{#if standard}}.data{{/if}}.email).toBe(email);
+        const invalid = await fetch(url + "/api/me", {
+          headers: { authorization: "Bearer " + randomUUID() },
+        });
+        expect(invalid.status).toBe(401);
+      }
+{{/if}}
+      const cookie = res.headers
+        .getSetCookie()
+        .map((value) => value.split(";")[0])
+        .join("; ");
+{{#if jwt}}
+      const issued = await fetch(url + '/api/auth/token', { headers: { cookie } })
+      expect(issued.status).toBe(200)
+      expect((await issued.json()).token.split('.')).toHaveLength(3)
+      const keys = await fetch(url + '/api/auth/jwks')
+      expect((await keys.json()).keys.length).toBeGreaterThan(0)
+{{/if}}
+{{#if admin}}
+      const users = await fetch(url + '/api/auth/admin/list-users', { headers: { cookie } })
+      expect(users.status).toBe(403)
+{{/if}}
+      const me = await fetch(url + "/api/me", { headers: { cookie } });
+      expect((await me.json()){{#if standard}}.data{{/if}}.email).toBe(email);
+    }
+  } finally {
+    await app.close();
+  }
+});

@@ -32,7 +32,7 @@ describe('create-better-nest Generator Engine', () => {
       pm: 'bun',
       git: false,
       install: false,
-      addons: ['docker', 'mcp'],
+      addons: ['docker'],
     }
 
     await executeGenerator(config)
@@ -101,7 +101,7 @@ describe('create-better-nest Generator Engine', () => {
     expect(await fs.pathExists(path.join(tempDir, 'docker-compose.yml'))).toBe(
       false,
     )
-    expect(await fs.pathExists(path.join(tempDir, '.mcp.json'))).toBe(false)
+    expect(await fs.pathExists(path.join(tempDir, '.mcp.json'))).toBe(true)
 
     // Verify Express in main.ts
     const mainContent = await fs.readFile(
@@ -140,14 +140,50 @@ describe('create-better-nest Generator Engine', () => {
     expect(pkg.dependencies).not.toHaveProperty('@scalar/nestjs-api-reference')
   })
 
-  it('scaffolds Standalone with TanStack Router client and SQLite', async () => {
+  it.each(['standalone', 'monorepo'] as const)(
+    'uses native Node in %s bootstrap, tests and exception filters',
+    async (arch) => {
+      await executeGenerator({
+        projectName: 'native',
+        targetDir: tempDir,
+        arch,
+        frontend: 'none',
+        http: 'node',
+        db: 'postgres',
+        orm: 'drizzle',
+        auth: 'better-auth',
+        docs: 'none',
+        pm: 'npm',
+        git: false,
+        addons: [],
+      })
+      const server =
+        arch === 'monorepo' ? path.join(tempDir, 'apps/server') : tempDir
+      for (const file of ['src/main.ts', 'test/app.e2e-spec.ts'])
+        expect(await fs.readFile(path.join(server, file), 'utf8')).toContain(
+          'new NodeAdapter()',
+        )
+      expect(
+        await fs.readFile(
+          path.join(server, 'src/common/filters/http-exception.filter.ts'),
+          'utf8',
+        ),
+      ).toContain('NodeResponse')
+      const pkg = await fs.readJson(path.join(server, 'package.json'))
+      expect(pkg.dependencies['@nestjs/platform-node']).toBeTruthy()
+      expect(pkg.dependencies['@nestjs/platform-fastify']).toBeUndefined()
+      expect(pkg.dependencies['@nestjs/platform-express']).toBeUndefined()
+    },
+  )
+
+  it('scaffolds Standalone with TanStack Router client and PostgreSQL', async () => {
     const config: ProjectConfig = {
       projectName: 'test-standalone-tanstack',
       targetDir: tempDir,
       arch: 'standalone',
       frontend: 'tanstack-router',
       http: 'fastify',
-      db: 'sqlite',
+      db: 'postgres',
       orm: 'drizzle',
       auth: 'none',
       docs: 'scalar',
@@ -174,28 +210,6 @@ describe('create-better-nest Generator Engine', () => {
       path.join(tempDir, 'client/package.json'),
     )
     expect(clientPkg.dependencies).toHaveProperty('@tanstack/react-router')
-
-    // Check SQLite configuration
-    const drizzleConfig = await fs.readFile(
-      path.join(tempDir, 'drizzle.config.ts'),
-      'utf8',
-    )
-    expect(drizzleConfig).toContain("dialect: 'sqlite'")
-    expect(drizzleConfig).toContain('./sqlite.db')
-
-    const dbService = await fs.readFile(
-      path.join(tempDir, 'src/database/database.service.ts'),
-      'utf8',
-    )
-    expect(dbService).toContain('better-sqlite3')
-
-    // Check Docker adaptation for SQLite (no postgres service)
-    const composeContent = await fs.readFile(
-      path.join(tempDir, 'docker-compose.yml'),
-      'utf8',
-    )
-    expect(composeContent).not.toContain('postgres:')
-    expect(composeContent).not.toContain('pgdata:')
   })
 
   it('scaffolds Monorepo with Next.js 16 App Router', async () => {
@@ -251,7 +265,7 @@ describe('create-better-nest Generator Engine', () => {
       arch: 'monorepo',
       frontend: 'tanstack-start',
       http: 'express',
-      db: 'sqlite',
+      db: 'postgres',
       orm: 'drizzle',
       auth: 'better-auth',
       docs: 'scalar',
@@ -375,7 +389,7 @@ describe('create-better-nest Generator Engine', () => {
     expect(await fs.pathExists(path.join(tempDir, 'docker-compose.yml'))).toBe(
       false,
     )
-    expect(await fs.pathExists(path.join(tempDir, '.mcp.json'))).toBe(false)
+    expect(await fs.pathExists(path.join(tempDir, '.mcp.json'))).toBe(true)
     expect(await fs.pathExists(path.join(tempDir, '.husky'))).toBe(false)
   })
 
@@ -615,402 +629,6 @@ describe('create-better-nest Generator Engine', () => {
 
     // Verify api: "none" was enforced (packages/api removed)
     expect(await fs.pathExists(path.join(tempDir, 'packages/api'))).toBe(false)
-  })
-  it('scaffolds Standalone with MongoDB (Mongoose, @nestjs/mongoose, MongooseHealthIndicator)', async () => {
-    const mongoConfig: ProjectConfig = {
-      projectName: 'test-standalone-mongo',
-      targetDir: tempDir,
-      arch: 'standalone',
-      frontend: 'none',
-      http: 'fastify',
-      db: 'mongodb',
-      orm: 'mongoose',
-      auth: 'better-auth',
-      docs: 'scalar',
-      pm: 'bun',
-      git: false,
-      install: false,
-      addons: ['docker'],
-    }
-
-    await executeGenerator(mongoConfig)
-
-    // Verify package.json dependencies and scripts
-    const pkg = await fs.readJson(path.join(tempDir, 'package.json'))
-    expect(pkg.dependencies).toHaveProperty('@nestjs/mongoose')
-    expect(pkg.dependencies).toHaveProperty('mongoose')
-    expect(pkg.dependencies).toHaveProperty('mongodb')
-    expect(pkg.dependencies).not.toHaveProperty('drizzle-orm')
-    expect(pkg.dependencies).not.toHaveProperty('postgres')
-    expect(pkg.scripts).not.toHaveProperty('db:generate')
-    expect(pkg.scripts).not.toHaveProperty('db:migrate')
-    expect(pkg.scripts).toHaveProperty('db:seed')
-
-    // Verify drizzle.config.ts removed
-    expect(await fs.pathExists(path.join(tempDir, 'drizzle.config.ts'))).toBe(
-      false,
-    )
-
-    // Verify Mongoose schema in src/database/schema/posts.schema.ts
-    const postsSchema = await fs.readFile(
-      path.join(tempDir, 'src/database/schema/posts.schema.ts'),
-      'utf8',
-    )
-    expect(postsSchema).toContain('@Schema(')
-    expect(postsSchema).toContain('@Prop(')
-    expect(postsSchema).toContain(
-      'PostSchema = SchemaFactory.createForClass(Post)',
-    )
-
-    // Verify posts.service.ts uses @InjectModel
-    const postsService = await fs.readFile(
-      path.join(tempDir, 'src/posts/posts.service.ts'),
-      'utf8',
-    )
-    expect(postsService).toContain('@InjectModel(Post.name)')
-    expect(postsService).toContain('postModel: Model<PostDocument>')
-
-    // Verify health.controller.ts uses MongooseHealthIndicator
-    const healthController = await fs.readFile(
-      path.join(tempDir, 'src/health/health.controller.ts'),
-      'utf8',
-    )
-    expect(healthController).toContain('MongooseHealthIndicator')
-    expect(healthController).toContain('mongoose.pingCheck')
-
-    // Verify auth.ts uses mongodbAdapter
-    const authContent = await fs.readFile(
-      path.join(tempDir, 'src/auth/auth.ts'),
-      'utf8',
-    )
-    expect(authContent).toContain('mongodbAdapter')
-
-    // Verify env.ts has mongodb default URL
-    const envContent = await fs.readFile(
-      path.join(tempDir, 'src/config/env.ts'),
-      'utf8',
-    )
-    expect(envContent).toContain('mongodb://localhost:27017/better_nest')
-    expect(envContent).not.toContain('DATABASE_MAX_CONNECTIONS')
-
-    // Verify docker-compose has mongodb service
-    const composeContent = await fs.readFile(
-      path.join(tempDir, 'docker-compose.yml'),
-      'utf8',
-    )
-    expect(composeContent).toContain('mongodb:')
-    expect(composeContent).toContain('image: mongo:7-jammy')
-    expect(composeContent).toContain('mongodata:')
-    expect(composeContent).not.toContain('postgres:')
-  })
-
-  it('scaffolds Monorepo with MongoDB (packages/db with Mongoose, apps/server with @nestjs/mongoose)', async () => {
-    const mongoMonorepoConfig: ProjectConfig = {
-      projectName: 'test-monorepo-mongo',
-      targetDir: tempDir,
-      arch: 'monorepo',
-      frontend: 'next',
-      api: 'orpc',
-      http: 'fastify',
-      db: 'mongodb',
-      orm: 'mongoose',
-      auth: 'better-auth',
-      docs: 'scalar',
-      pm: 'bun',
-      git: false,
-      install: false,
-      addons: ['docker'],
-    }
-
-    await executeGenerator(mongoMonorepoConfig)
-
-    // Verify packages/db has mongoose & mongodb
-    const dbPkg = await fs.readJson(
-      path.join(tempDir, 'packages/db/package.json'),
-    )
-    expect(dbPkg.dependencies).toHaveProperty('mongoose')
-    expect(dbPkg.dependencies).toHaveProperty('mongodb')
-    expect(dbPkg.dependencies).not.toHaveProperty('drizzle-orm')
-
-    // Verify drizzle.config.ts removed
-    expect(
-      await fs.pathExists(path.join(tempDir, 'packages/db/drizzle.config.ts')),
-    ).toBe(false)
-
-    // Verify Mongoose schema in packages/db
-    const postsSchema = await fs.readFile(
-      path.join(tempDir, 'packages/db/src/schema/posts.schema.ts'),
-      'utf8',
-    )
-    expect(postsSchema).toContain('@Schema(')
-    expect(postsSchema).toContain('@Prop(')
-
-    // Verify apps/server has @nestjs/mongoose
-    const serverPkg = await fs.readJson(
-      path.join(tempDir, 'apps/server/package.json'),
-    )
-    expect(serverPkg.dependencies).toHaveProperty('@nestjs/mongoose')
-    expect(serverPkg.dependencies).toHaveProperty('mongoose')
-    expect(serverPkg.dependencies).not.toHaveProperty('postgres')
-
-    // Verify apps/server/src/posts/posts.service.ts uses @InjectModel
-    const postsService = await fs.readFile(
-      path.join(tempDir, 'apps/server/src/posts/posts.service.ts'),
-      'utf8',
-    )
-    expect(postsService).toContain('@InjectModel(Post.name)')
-    expect(postsService).toContain('@repo/db')
-
-    // Verify health.controller.ts uses MongooseHealthIndicator
-    const healthController = await fs.readFile(
-      path.join(tempDir, 'apps/server/src/health/health.controller.ts'),
-      'utf8',
-    )
-    expect(healthController).toContain('MongooseHealthIndicator')
-
-    // Verify packages/auth has mongodbAdapter
-    const authContent = await fs.readFile(
-      path.join(tempDir, 'packages/auth/src/index.ts'),
-      'utf8',
-    )
-    expect(authContent).toContain('mongodbAdapter')
-
-    // Verify docker-compose has mongodb
-    const composeContent = await fs.readFile(
-      path.join(tempDir, 'docker-compose.yml'),
-      'utf8',
-    )
-    expect(composeContent).toContain('mongodb:')
-    expect(composeContent).toContain('image: mongo:7-jammy')
-  })
-  it('scaffolds Standalone with BullMQ & Redis & Cache addons', async () => {
-    const addonConfig: ProjectConfig = {
-      projectName: 'test-standalone-addons',
-      targetDir: tempDir,
-      arch: 'standalone',
-      frontend: 'none',
-      http: 'fastify',
-      db: 'postgres',
-      orm: 'drizzle',
-      auth: 'better-auth',
-      docs: 'scalar',
-      pm: 'bun',
-      git: false,
-      install: false,
-      addons: ['docker', 'bullmq', 'cache'],
-    }
-
-    await executeGenerator(addonConfig)
-
-    // Verify dependencies
-    const pkg = await fs.readJson(path.join(tempDir, 'package.json'))
-    expect(pkg.dependencies).toHaveProperty('@nestjs/bullmq')
-    expect(pkg.dependencies).toHaveProperty('bullmq')
-    expect(pkg.dependencies).toHaveProperty('ioredis')
-    expect(pkg.dependencies).toHaveProperty('@nestjs/cache-manager')
-    expect(pkg.dependencies).toHaveProperty('cache-manager')
-
-    // Verify processor and module files
-    expect(
-      await fs.pathExists(path.join(tempDir, 'src/jobs/sample.processor.ts')),
-    ).toBe(true)
-    const processor = await fs.readFile(
-      path.join(tempDir, 'src/jobs/sample.processor.ts'),
-      'utf8',
-    )
-    expect(processor).toContain("@Processor('default')")
-
-    const jobsModule = await fs.readFile(
-      path.join(tempDir, 'src/jobs/jobs.module.ts'),
-      'utf8',
-    )
-    expect(jobsModule).toContain('BullModule.forRootAsync')
-
-    // Verify app.module.ts registers both
-    const appModule = await fs.readFile(
-      path.join(tempDir, 'src/app.module.ts'),
-      'utf8',
-    )
-    expect(appModule).toContain('JobsModule')
-    expect(appModule).toContain('CacheModule.register')
-
-    // Verify .env has REDIS_HOST
-    const env = await fs.readFile(path.join(tempDir, '.env'), 'utf8')
-    expect(env).toContain('REDIS_HOST=localhost')
-    expect(env).toContain('REDIS_PORT=6379')
-
-    // Verify docker-compose.yml has redis service
-    const dockerCompose = await fs.readFile(
-      path.join(tempDir, 'docker-compose.yml'),
-      'utf8',
-    )
-    expect(dockerCompose).toContain('redis:')
-    expect(dockerCompose).toContain('image: redis:7-alpine')
-    expect(dockerCompose).toContain('redisdata:')
-  })
-
-  it('scaffolds Monorepo with BullMQ & Cache addons in apps/server', async () => {
-    const monorepoAddonConfig: ProjectConfig = {
-      projectName: 'test-monorepo-addons',
-      targetDir: tempDir,
-      arch: 'monorepo',
-      frontend: 'next',
-      api: 'orpc',
-      http: 'fastify',
-      db: 'postgres',
-      orm: 'drizzle',
-      auth: 'better-auth',
-      docs: 'scalar',
-      pm: 'bun',
-      git: false,
-      install: false,
-      addons: ['docker', 'bullmq', 'cache'],
-    }
-
-    await executeGenerator(monorepoAddonConfig)
-
-    // Verify apps/server package.json dependencies
-    const serverPkg = await fs.readJson(
-      path.join(tempDir, 'apps/server/package.json'),
-    )
-    expect(serverPkg.dependencies).toHaveProperty('@nestjs/bullmq')
-    expect(serverPkg.dependencies).toHaveProperty('bullmq')
-    expect(serverPkg.dependencies).toHaveProperty('ioredis')
-    expect(serverPkg.dependencies).toHaveProperty('@nestjs/cache-manager')
-    expect(serverPkg.dependencies).toHaveProperty('cache-manager')
-
-    // Verify apps/server jobs module
-    expect(
-      await fs.pathExists(
-        path.join(tempDir, 'apps/server/src/jobs/sample.processor.ts'),
-      ),
-    ).toBe(true)
-    const serverAppModule = await fs.readFile(
-      path.join(tempDir, 'apps/server/src/app.module.ts'),
-      'utf8',
-    )
-    expect(serverAppModule).toContain('JobsModule')
-    expect(serverAppModule).toContain('CacheModule.register')
-
-    // Verify docker-compose has redis
-    const dockerCompose = await fs.readFile(
-      path.join(tempDir, 'docker-compose.yml'),
-      'utf8',
-    )
-    expect(dockerCompose).toContain('redis:')
-    expect(dockerCompose).toContain('image: redis:7-alpine')
-  })
-  it('scaffolds Standalone with Cloud Storage addon and MinIO in Docker', async () => {
-    const storageConfig: ProjectConfig = {
-      projectName: 'test-standalone-storage',
-      targetDir: tempDir,
-      arch: 'standalone',
-      frontend: 'none',
-      http: 'fastify',
-      db: 'postgres',
-      orm: 'drizzle',
-      auth: 'better-auth',
-      docs: 'scalar',
-      pm: 'bun',
-      git: false,
-      install: false,
-      addons: ['docker', 'storage'],
-    }
-
-    await executeGenerator(storageConfig)
-
-    // Verify dependencies
-    const pkg = await fs.readJson(path.join(tempDir, 'package.json'))
-    expect(pkg.dependencies).toHaveProperty('@aws-sdk/client-s3')
-    expect(pkg.dependencies).toHaveProperty('@aws-sdk/s3-request-presigner')
-
-    // Verify storage service and module
-    expect(
-      await fs.pathExists(path.join(tempDir, 'src/storage/storage.service.ts')),
-    ).toBe(true)
-    const storageService = await fs.readFile(
-      path.join(tempDir, 'src/storage/storage.service.ts'),
-      'utf8',
-    )
-    expect(storageService).toContain('class StorageService')
-    expect(storageService).toContain('getPresignedUploadUrl')
-    expect(storageService).toContain('getPresignedDownloadUrl')
-
-    const storageModule = await fs.readFile(
-      path.join(tempDir, 'src/storage/storage.module.ts'),
-      'utf8',
-    )
-    expect(storageModule).toContain('export class StorageModule')
-
-    // Verify app.module.ts registers StorageModule
-    const appModule = await fs.readFile(
-      path.join(tempDir, 'src/app.module.ts'),
-      'utf8',
-    )
-    expect(appModule).toContain('StorageModule')
-
-    // Verify .env has S3 configurations
-    const env = await fs.readFile(path.join(tempDir, '.env'), 'utf8')
-    expect(env).toContain('S3_BUCKET=better-nest')
-    expect(env).toContain('S3_ENDPOINT=http://localhost:9000')
-
-    // Verify docker-compose has minio
-    const dockerCompose = await fs.readFile(
-      path.join(tempDir, 'docker-compose.yml'),
-      'utf8',
-    )
-    expect(dockerCompose).toContain('minio:')
-    expect(dockerCompose).toContain('miniodata:')
-  })
-
-  it('scaffolds Monorepo with Cloud Storage addon in apps/server', async () => {
-    const monorepoStorageConfig: ProjectConfig = {
-      projectName: 'test-monorepo-storage',
-      targetDir: tempDir,
-      arch: 'monorepo',
-      frontend: 'next',
-      api: 'orpc',
-      http: 'fastify',
-      db: 'postgres',
-      orm: 'drizzle',
-      auth: 'better-auth',
-      docs: 'scalar',
-      pm: 'bun',
-      git: false,
-      install: false,
-      addons: ['docker', 'storage'],
-    }
-
-    await executeGenerator(monorepoStorageConfig)
-
-    // Verify apps/server dependencies
-    const serverPkg = await fs.readJson(
-      path.join(tempDir, 'apps/server/package.json'),
-    )
-    expect(serverPkg.dependencies).toHaveProperty('@aws-sdk/client-s3')
-    expect(serverPkg.dependencies).toHaveProperty(
-      '@aws-sdk/s3-request-presigner',
-    )
-
-    // Verify apps/server storage service
-    expect(
-      await fs.pathExists(
-        path.join(tempDir, 'apps/server/src/storage/storage.service.ts'),
-      ),
-    ).toBe(true)
-
-    const serverAppModule = await fs.readFile(
-      path.join(tempDir, 'apps/server/src/app.module.ts'),
-      'utf8',
-    )
-    expect(serverAppModule).toContain('StorageModule')
-
-    // Verify docker-compose has minio
-    const dockerCompose = await fs.readFile(
-      path.join(tempDir, 'docker-compose.yml'),
-      'utf8',
-    )
-    expect(dockerCompose).toContain('minio:')
   })
   it('scaffolds Monorepo with TanStack Router (Vite React SPA) and Nginx Docker', async () => {
     const monoRouterConfig: ProjectConfig = {

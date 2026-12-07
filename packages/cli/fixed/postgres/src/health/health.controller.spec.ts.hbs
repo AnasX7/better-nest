@@ -1,0 +1,24 @@
+import { Test } from "@nestjs/testing";
+import { ServiceUnavailableException } from "@nestjs/common";
+import { {{provider}} } from "../database/{{providerFile}}.js";
+import { HealthController } from "./health.controller.js";
+
+describe("HealthController", () => {
+  it("reports an unavailable database", async () => {
+    const fixture = await Test.createTestingModule({
+      controllers: [HealthController],
+      providers: [
+        {
+          provide: {{provider}},
+          useValue: {
+            checkReadiness: vi.fn().mockRejectedValue(new Error("offline")),
+          },
+        },
+      ],
+    }).compile();
+    await expect(fixture.get(HealthController).health()).rejects.toThrow(
+      ServiceUnavailableException,
+    );
+    await fixture.close();
+  });
+});
