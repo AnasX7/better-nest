@@ -3,7 +3,7 @@ name: better-nest
 description: Create a Nest API or full-stack Turborepo with Better Nest. Collect the selected stack in chat, build with the CLI, and verify the finished app.
 ---
 
-From the workspace where the new project should be created, run `bn --mode agent --choices-json`. Use that installed CLI's field order, labels, values, defaults and conditions throughout. If the command is unavailable, ask the user to install or update the Better Nest preview CLI in this environment before collecting choices.
+From the workspace where the new project should be created, run `bn --mode agent --choices-json`. Use that installed CLI's field order, labels, values, defaults and conditions throughout. If the command is unavailable, ask the user to install or update the Better Nest CLI in this environment before collecting choices.
 
 1. Reuse the project name, destination and selections already supplied in the conversation. In Codex set the client to `codex` automatically. In other agents use the current client when known, otherwise ask which client to configure.
 2. Ask for the missing project name and applicable fields. In Codex use the native structured user-input tool available in the session (such as `request_user_input` or `request_user_input_async`). Present selectable options with their CLI labels and keep their CLI values for execution. Use a free-text answer for the name. Group related choices in small batches, and wait for the user's submitted answers. A preselected option is only a suggestion. When structured input is unavailable, ask the same questions in chat.

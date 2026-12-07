@@ -1,10 +1,10 @@
-name: Release candidate
+name: Publish CLI
 
 on:
   pull_request:
     branches: [main]
   push:
-    tags: ['v*-rc.*']
+    tags: ['v[0-9]*']
   workflow_dispatch:
 
 permissions:
@@ -15,6 +15,8 @@ jobs:
     if: github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/v')
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      channel: ${{ steps.version.outputs.channel }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -26,11 +28,18 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.0
-      - name: Verify release version and main branch
+      - name: Verify release version and select npm tag
+        id: version
         if: github.event_name != 'pull_request'
         run: |
           version=$(node -p "require('./packages/cli/package.json').version")
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "channel=latest" >> "$GITHUB_OUTPUT"
+          elif [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]; then
+            echo "channel=rc" >> "$GITHUB_OUTPUT"
+          else
+            exit 1
+          fi
           test "$GITHUB_REF" = "refs/tags/v$version"
           git merge-base --is-ancestor HEAD origin/main
       - run: bun install --frozen-lockfile
@@ -63,7 +72,8 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - name: Publish the tested tarball under rc
+      - name: Publish the verified tarball
         env:
+          NPM_CHANNEL: ${{ needs.check.outputs.channel }}
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: npm publish ./package/*.tgz --access public --tag rc --provenance
+        run: npm publish ./package/*.tgz --access public --tag "$NPM_CHANNEL" --provenance

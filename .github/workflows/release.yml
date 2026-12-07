@@ -15,7 +15,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      id-token: write
 
     steps:
       - name: Checkout repository
@@ -40,31 +39,11 @@ jobs:
       - name: Build packages
         run: bun run build
 
-      - name: Read package version
-        id: package
-        run: echo "version=$(node -p "require('./packages/cli/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Check NPM_TOKEN Secret
-        if: ${{ !contains(steps.package.outputs.version, '-') }}
-        id: check-token
-        run: |
-          if [ -z "${{ secrets.NPM_TOKEN }}" ]; then
-            echo "has_token=false" >> $GITHUB_OUTPUT
-            echo "::warning::NPM_TOKEN secret is not set in GitHub repository settings. Add NPM_TOKEN in repository Settings -> Secrets and variables -> Actions to enable automatic publishing to npm."
-          else
-            echo "has_token=true" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Create Release PR or Publish to npm
-        if: steps.check-token.outputs.has_token == 'true'
-        id: changesets
+      - name: Create version PR for pending changesets
         uses: changesets/action@v1
         with:
           version: bun run version
-          publish: bun run release
           title: 'chore: version packages'
           commit: 'chore: version packages'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
