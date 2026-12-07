@@ -1,8 +1,8 @@
-// Run on Linux or macOS with Node 24, npm, and Docker.
+// Use --cli-only for the tarball check. The full app checks also require Docker.
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { access, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -231,9 +231,23 @@ try {
   assert.equal(output(bin, ['--version']), manifest.version)
   const choices = (mode) =>
     JSON.parse(output(bin, ['--mode', mode, '--choices-json'])).fields
-  assert.deepEqual(choices('fixed'), choices('agent'))
+  const fields = choices('fixed')
+  assert.ok(fields.setup && fields.http && fields.orm, 'Missing stack choices')
+  assert.deepEqual(fields, choices('agent'))
+  const installed = path.join(dir, 'node_modules/create-better-nest')
+  for (const file of [
+    'agent/SKILL.md',
+    'agent/recipes/build.md',
+    'fixed/versions.json',
+    'fixed/api/src/main.ts.hbs',
+  ]) {
+    await access(path.join(installed, file))
+  }
   const errors = []
-  for (const test of [checkFullstack, checkStandalone]) {
+  const apps = process.argv.includes('--cli-only')
+    ? []
+    : [checkFullstack, checkStandalone]
+  for (const test of apps) {
     try {
       await test()
       console.log('Passed ' + test.name)
