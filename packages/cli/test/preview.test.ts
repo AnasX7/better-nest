@@ -5,6 +5,7 @@ import {
   mkdtemp,
   readFile,
   readdir,
+  realpath,
   rename,
   rm,
   symlink,
@@ -657,7 +658,7 @@ it('keeps a failed manual finish recoverable and clears Git-ignored setup on ret
 })
 
 it('launches Codex in the target with the selected documentation MCP and handoff', async () => {
-  const root = await workspace()
+  const root = await realpath(await workspace())
   const bin = path.join(root, 'bin')
   await mkdir(bin)
   await writeFile(
