@@ -8,6 +8,22 @@
     "Zod": "https://zod.dev",
     "Zod documentation MCP": "https://mcp.inkeep.com/zod/mcp"
   },
+  "posts": {
+    "Nest CRUD resource layout": "https://docs.nestjs.com/recipes/crud-generator",
+    "Nest controllers": "https://docs.nestjs.com/controllers"
+  },
+  "posts-drizzle": {
+    "Drizzle returning rows": "https://orm.drizzle.team/docs/update"
+  },
+  "posts-prisma": {
+    "Prisma CRUD": "https://www.prisma.io/docs/orm/prisma-client/queries/crud"
+  },
+  "posts-zod": {
+    "Zod objects and partial schemas": "https://zod.dev/api#objects"
+  },
+  "posts-class-validator": {
+    "Nest DTO validation": "https://docs.nestjs.com/techniques/validation"
+  },
   "standard-responses": {
     "Nest response mapping and interceptors": "https://docs.nestjs.com/interceptors#response-mapping",
     "Nest exception filters": "https://docs.nestjs.com/exception-filters",

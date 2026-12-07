@@ -29,6 +29,7 @@ export interface ScaffoldSettings {
   auth: string
   frontend?: string
   pm?: string
+  posts?: string
   responses?: string
   docs?: string
   db?: string
@@ -293,7 +294,11 @@ export async function scaffoldNest(
       settings.db !== 'none',
       (settings.recipeVersion ?? 0) >= 22 ? settings.docs : undefined,
       (settings.recipeVersion ?? 0) >= 23
-        ? { prefix: '/api', responses: settings.responses }
+        ? {
+            prefix: '/api',
+            responses: settings.responses,
+            posts: settings.posts === 'yes',
+          }
         : undefined,
     ),
   )

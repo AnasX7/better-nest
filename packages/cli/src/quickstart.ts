@@ -9,7 +9,7 @@ export function quickstart(
   pm = 'npm',
   postgres = true,
   agentDocs?: string,
-  routes?: { prefix: string; responses?: string },
+  routes?: { prefix: string; responses?: string; posts?: boolean },
 ) {
   const apiPrefix = routes?.prefix ?? ''
   const env = fullstack ? 'apps/api/.env' : '.env'
@@ -77,6 +77,14 @@ export function quickstart(
               : 'Email and password sessions are served at /api/auth. GET ' +
                 apiPrefix +
                 '/me returns the signed-in email.',
+          ]
+        : []),
+      ...(routes?.posts
+        ? [
+            'The Posts example supports POST and GET at /api/posts and GET, PATCH and DELETE at /api/posts/:id. Create a post with string fields title and content. ' +
+              (sessions
+                ? 'A session is required for all five routes. Every signed-in user can read, edit and delete shared posts.'
+                : 'All five routes are public.'),
           ]
         : []),
       ...(routes?.responses === 'standard'

@@ -94,6 +94,27 @@ const required = [
   'health/health.module.ts',
   'health/health.controller.ts',
 ]
+if (config.recipeVersion >= 25) {
+  const posts = config.posts === 'yes'
+  assert.equal(
+    source.includes('posts'),
+    posts,
+    'Posts folder must match the selected add-ons',
+  )
+  assert.equal(
+    source.includes('database/schema/posts.schema.ts'),
+    posts && !prisma,
+    'Drizzle Posts schema must match the selected add-ons',
+  )
+  if (posts)
+    required.push(
+      'posts/posts.module.ts',
+      'posts/posts.controller.ts',
+      'posts/posts.service.ts',
+      'posts/dto/create-post.dto.ts',
+      'posts/dto/update-post.dto.ts',
+    )
+}
 if (config.recipeVersion >= 24) {
   assert.equal(
     source.includes('common/interceptors/transform.interceptor.ts'),
@@ -124,6 +145,12 @@ if (rootPrisma) {
   const files = (await readdir('prisma', { recursive: true })).map((file) =>
     file.split(path.sep).join('/'),
   )
+  if (config.recipeVersion >= 25)
+    assert.equal(
+      files.includes('models/post.prisma'),
+      config.posts === 'yes',
+      'Prisma Post model must match the selected add-ons',
+    )
   assert.ok(files.includes('schema.prisma'), 'Missing prisma/schema.prisma')
   assert.ok(
     files.includes('migrations/migration_lock.toml'),

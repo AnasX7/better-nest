@@ -10,7 +10,7 @@ import {
   checkTaskEnvironment,
 } from './check-workspace.mjs'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { createHash, randomBytes } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import {
   appendFile,
   cp,
@@ -162,6 +162,7 @@ async function checkSession(origin, meRoute, standard) {
   const email = `preview-${randomBytes(8).toString('hex')}@example.org`
   const password = randomBytes(24).toString('hex')
   const credentials = { email, password, name: 'Preview user' }
+  let cookie
   for (const operation of ['sign-up', 'sign-in']) {
     const response = await request(`/api/auth/${operation}/email`, {
       method: 'POST',
@@ -176,7 +177,7 @@ async function checkSession(origin, meRoute, standard) {
         'Expected the native Better Auth user',
       )
     if (operation === 'sign-in') {
-      const cookie = response.headers
+      cookie = response.headers
         .getSetCookie()
         .map((header) => header.split(';')[0])
         .join('; ')
@@ -191,7 +192,76 @@ async function checkSession(origin, meRoute, standard) {
       )
     }
   }
-  return email
+  return { email, cookie }
+}
+
+async function checkPosts(origin, config, author, editor, query) {
+  const enabled = config.posts === 'yes'
+  if (config.db === 'postgres')
+    assert.equal(
+      query("SELECT to_regclass('public.posts') IS NOT NULL"),
+      enabled ? 't' : 'f',
+      'Posts migration must match the selection',
+    )
+  const payload = { title: 'First post', content: 'Hello' }
+  const request = async (method, path, status, body, session) => {
+    const response = await fetch(origin + '/api/posts' + path, {
+      method,
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+      headers: {
+        ...(body && { 'content-type': 'application/json' }),
+        ...(session && { cookie: session.cookie }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    })
+    assert.equal(response.status, status, method + ' /api/posts' + path)
+    if (status === 204) {
+      assert.equal(await response.text(), '')
+      return
+    }
+    if (!response.ok) return
+    const json = await response.json()
+    return config.responses === 'standard' ? json.data : json
+  }
+  if (!enabled || author) {
+    const path = '/' + randomUUID()
+    const status = enabled ? 401 : 404
+    await request('GET', '', status)
+    await request('POST', '', status, payload)
+    await request('GET', path, status)
+    await request('PATCH', path, status, payload)
+    await request('DELETE', path, status)
+  }
+  if (!enabled) return
+  await request('POST', '', 400, { ...payload, title: '' }, author)
+  const post = await request('POST', '', 201, payload, author)
+  assert.match(post.id, /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i)
+  assert.equal(post.title, payload.title)
+  assert.equal(post.content, payload.content)
+  const path = '/' + post.id
+  assert.equal(
+    query("SELECT title FROM posts WHERE id = '" + post.id + "'"),
+    payload.title,
+  )
+  const list = await request('GET', '', 200, undefined, editor)
+  assert.ok(list.some((item) => item.id === post.id))
+  assert.deepEqual(await request('GET', path, 200, undefined, editor), post)
+  for (const body of [{}, { title: null }, { title: 'ok', authorId: post.id }])
+    await request('PATCH', path, 400, body, editor)
+  const updated = await request(
+    'PATCH',
+    path,
+    200,
+    { title: 'Updated' },
+    editor,
+  )
+  assert.equal(updated.title, 'Updated')
+  assert.equal(updated.content, payload.content)
+  await request('DELETE', path, 204, undefined, editor)
+  await request('GET', path, 404, undefined, author)
+  await request('PATCH', path, 404, payload, author)
+  await request('DELETE', path, 404, undefined, author)
 }
 
 async function readManifest(file) {
@@ -327,8 +397,13 @@ async function verify() {
   if (
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24,
+      22, 23, 24, 25,
     ].includes(config.recipeVersion) ||
+    (config.recipeVersion >= 25 &&
+      !(
+        config.posts === 'no' ||
+        (config.posts === 'yes' && config.db === 'postgres')
+      )) ||
     (config.recipeVersion >= 24 &&
       !['native', 'standard'].includes(config.responses)) ||
     (config.recipeVersion >= 19 && typeof config.fullVerify !== 'boolean') ||
@@ -371,6 +446,8 @@ async function verify() {
       stack.addons = config.docs === 'none' ? [] : [config.docs]
       if (config.recipeVersion >= 24 && config.responses === 'standard')
         stack.addons.push('standard-responses')
+      if (config.recipeVersion >= 25 && config.posts === 'yes')
+        stack.addons.push('posts')
     }
     if (config.recipeVersion >= 4) {
       assert.ok(
@@ -1355,8 +1432,9 @@ async function exercise(config, manifest, focused = false) {
           )
       }
     }
+    let session
     if (config.auth === 'better-auth') {
-      const email = await checkSession(
+      session = await checkSession(
         webOrigin,
         fullstack ? '/api/me' : mePath,
         config.responses === 'standard',
@@ -1371,8 +1449,17 @@ async function exercise(config, manifest, focused = false) {
         'postgres',
       ])
       assert.ok(
-        rows.includes(email),
+        rows.includes(session.email),
         'The signed-up account was not persisted in the test database',
+      )
+    }
+    if (config.recipeVersion >= 25) {
+      const editor =
+        config.posts === 'yes' && session
+          ? await checkSession(webOrigin, '/api/me', standard)
+          : undefined
+      await checkPosts(origin, config, session, editor, (sql) =>
+        docker(['exec', container, 'psql', '-U', 'postgres', '-Atc', sql]),
       )
     }
     if (config.recipeVersion >= 22)

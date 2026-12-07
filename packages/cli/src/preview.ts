@@ -39,6 +39,15 @@ const frontendOptions = [
   { value: 'next', label: 'Next.js App Router' },
   { value: 'tanstack-start', label: 'TanStack Start' },
 ]
+const postsField = {
+  message: 'Include a shared Posts CRUD example?',
+  default: 'no',
+  when: { db: 'postgres' },
+  options: [
+    { value: 'no', label: 'No' },
+    { value: 'yes', label: 'Yes' },
+  ],
+}
 const responsesField = {
   message: 'REST response format',
   default: 'native',
@@ -331,9 +340,16 @@ export async function preview(
       'REST response format (agent mode)',
     ).choices(responsesField.options.map((o) => o.value)),
   )
+  cli.addOption(
+    new Option(
+      '--posts <choice>',
+      postsField.message + ' (PostgreSQL, agent mode)',
+    ).choices(postsField.options.map((o) => o.value)),
+  )
   cli.parse(args, { from: 'user' })
   const options = cli.opts()
   const fixed = options.mode === 'fixed'
+  if (fixed && options.posts) throw new Error('--posts requires --mode agent.')
   if (fixed && options.responses)
     throw new Error('--responses requires --mode agent.')
   if (fixed && (options.handoff || options.fullVerify))
@@ -347,7 +363,9 @@ export async function preview(
       JSON.stringify(
         {
           projectName: { default: projectNameDefault },
-          fields: fixed ? fields : { ...fields, responses: responsesField },
+          fields: fixed
+            ? fields
+            : { ...fields, responses: responsesField, posts: postsField },
           agent: { options: agentOptions },
           flags: {
             git: { default: true, disable: '--no-git' },
@@ -381,6 +399,7 @@ export async function preview(
   const selected: Record<string, string> = {}
   for (const [key, choice] of Object.entries(tooling))
     selected[key] = options[key] ?? choice.default
+  let posts: string = options.posts ?? postsField.default
   let responses: string = options.responses ?? responsesField.default
   const detected = activeClient()
   let agent: Client =
@@ -454,6 +473,8 @@ export async function preview(
     if (!fixed && !options.yes && !options.db)
       db = await askChoice(fields.db, db)
     if (db === 'none') {
+      if (options.posts === 'yes') throw new Error('Posts require PostgreSQL.')
+      posts = 'no'
       if (options.orm || options.auth === 'better-auth')
         throw new Error('--orm and --auth better-auth require PostgreSQL.')
       orm = 'none'
@@ -473,6 +494,8 @@ export async function preview(
     }
     if (!fixed && !options.yes && !options.responses)
       responses = await askChoice(responsesField, responses)
+    if (!fixed && db === 'postgres' && !options.yes && !options.posts)
+      posts = await askChoice(postsField, posts)
     servers = await projectServers(
       auth,
       setup === 'fullstack' && frontend === 'next',
@@ -503,6 +526,7 @@ export async function preview(
           'oxlint + ' + selected.formatter,
           'API docs: ' + selected.docs,
           ...(fixed ? [] : ['Responses: ' + responses]),
+          ...(!fixed && db === 'postgres' ? ['Shared Posts: ' + posts] : []),
         ].join(' · '),
         `Auth: ${auth} · Agent: ${agent} · Git: ${options.git} · Install: ${options.install}`,
         mcpSummary,
@@ -514,7 +538,10 @@ export async function preview(
       !cli.args[0] ||
       (!options.setup && !options.frontend) ||
       !options.http ||
-      (!fixed && (!options.db || !options.responses)) ||
+      (!fixed &&
+        (!options.db ||
+          !options.responses ||
+          (db === 'postgres' && !options.posts))) ||
       (db === 'postgres' && (!options.orm || !options.auth)) ||
       Object.keys(tooling).some((key) => !options[key]) ||
       (setup === 'fullstack' && !options.frontend)
@@ -554,7 +581,7 @@ export async function preview(
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 24,
+    recipeVersion: 25,
     fullVerify: Boolean(options.fullVerify || fullstack),
     setupId: randomUUID(),
     projectName,
@@ -564,9 +591,11 @@ export async function preview(
     orm,
     lint: 'oxlint',
     responses,
+    posts,
     addons: [
       ...(selected.docs === 'none' ? [] : [selected.docs]),
       ...(responses === 'standard' ? ['standard-responses'] : []),
+      ...(posts === 'yes' ? ['posts'] : []),
     ],
     ...(fullstack ? { arch: 'monorepo', frontend } : {}),
     http,
@@ -581,6 +610,8 @@ export async function preview(
     http,
     db === 'none' ? 'no-database' : db + '-' + orm,
   ]
+  if (posts === 'yes')
+    recipes.push('posts', 'posts-' + orm, 'posts-' + selected.validation)
   if (responses === 'standard') recipes.push('standard-responses')
   if (selected.docs !== 'none') recipes.push('openapi')
   if (fullstack) recipes.unshift('fullstack', frontend)
@@ -624,6 +655,11 @@ export async function preview(
         ? 'Full verification uses a clean install and exercises the generated tests, production HTTP behavior and any selected database outage checks.'
         : 'Focused verification reuses installed dependencies, builds the API and exercises the selected HTTP behavior. Finish after that smoke test passes.',
     ...instructions,
+    ...(posts === 'no'
+      ? [
+          'The sample Posts feature is disabled. Omit its routes, DTOs, database model and migrations.',
+        ]
+      : []),
     '## Confirmed tooling and add-ons',
     'Run package scripts and installs with the confirmed package manager. Make lint run Oxlint and use the selected formatter in each app. Remove previous linter packages, scripts and configs. Exclude generated schemas, routes, migrations and build outputs from formatting so regeneration stays reproducible. The final verifier runs format:check and lint before the production build.',
     ...Object.entries(tooling).map(([key, choice]) => {
@@ -759,6 +795,9 @@ export async function resume(args: string[]) {
           ...(saved.recipeVersion >= 24 && saved.responses === 'standard'
             ? ['standard-responses']
             : []),
+          ...(saved.recipeVersion >= 25 && saved.posts === 'yes'
+            ? ['posts']
+            : []),
         ]))) ||
     (saved.recipeVersion >= 16 &&
       !(saved.db === 'postgres'
@@ -767,13 +806,18 @@ export async function resume(args: string[]) {
           saved.db === 'none' &&
           saved.orm === 'none' &&
           saved.auth === 'none')) ||
+    (saved.recipeVersion >= 25 &&
+      !(
+        saved.posts === 'no' ||
+        (saved.posts === 'yes' && saved.db === 'postgres')
+      )) ||
     (saved.recipeVersion >= 24 &&
       !responsesField.options.some((o) => o.value === saved.responses)) ||
     (saved.recipeVersion >= 19 && typeof saved.fullVerify !== 'boolean') ||
     saved.projectName !== projectName ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24,
+      22, 23, 24, 25,
     ].includes(saved.recipeVersion) ||
     (saved.recipeVersion >= 10 &&
       (saved.arch === 'monorepo'

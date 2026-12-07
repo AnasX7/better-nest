@@ -89,7 +89,8 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 24,
+    recipeVersion: 25,
+    posts: 'no',
     responses: 'native',
     fullVerify: false,
     projectName: 'demo',
@@ -138,9 +139,13 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
   expect(catalog.db.default).toBe('postgres')
   expect(catalog.auth.when).toEqual({ db: 'postgres' })
   expect(catalog.orm.when).toEqual({ db: 'postgres' })
+  expect(catalog.posts.when).toEqual({ db: 'postgres' })
+  expect(catalog.posts.default).toBe('no')
   const sessions = run(
     root,
     'sessions',
+    '--posts',
+    'yes',
     '--responses',
     'standard',
     '--yes',
@@ -155,6 +160,10 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
   )
   expect(first).toContain('createAuth(database.db, env)')
   expect(first).toContain('@SkipTransform()')
+  expect(first).toContain('src/posts/dto/create-post.dto.ts')
+  expect(first).toContain('src/database/schema/posts.schema.ts')
+  expect(first).not.toContain('prisma/models/post.prisma')
+  expect(runCli(root, 'resume', 'sessions', '--handoff').status).toBe(0)
   const second = run(
     root,
     'plain',
@@ -171,7 +180,14 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
   const dir = path.join(root, 'plain')
   const read = (file: string) => readFile(path.join(dir, file), 'utf8')
   expect(JSON.parse(await read('.better-nest/better-nest.json'))).toMatchObject(
-    { db: 'none', orm: 'none', auth: 'none', responses: 'native', addons: [] },
+    {
+      db: 'none',
+      orm: 'none',
+      auth: 'none',
+      responses: 'native',
+      posts: 'no',
+      addons: [],
+    },
   )
   expect(await read('.better-nest/BUILD.md')).toContain('public liveness check')
   for (const file of [
@@ -181,7 +197,7 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
     '.codex/config.toml',
   ])
     expect(await read(file)).not.toMatch(
-      /DATABASE_URL|BETTER_AUTH_SECRET|drizzle-kit|prisma migrate|better_auth_docs|db:migrate/,
+      /src\/posts|\/api\/posts|DATABASE_URL|BETTER_AUTH_SECRET|drizzle-kit|prisma migrate|better_auth_docs|db:migrate/,
     )
   const stale = path.join(dir, 'apps/api/.env')
   await writeFile(stale, 'DATABASE_URL=postgresql://localhost/leftover')
@@ -197,6 +213,7 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
   for (const flags of [
     ['--orm', 'prisma'],
     ['--auth', 'better-auth'],
+    ['--posts', 'yes'],
   ])
     expect(
       run(root, 'bad', '--yes', '--db', 'none', ...flags).stderr,
@@ -1367,6 +1384,7 @@ it.each(['standalone', 'fullstack'])(
       http: 'node',
       orm: 'prisma',
       auth: 'none',
+      posts: 'yes',
       validation: 'class-validator',
       formatter: 'prettier',
       pm: 'pnpm',
@@ -1409,6 +1427,13 @@ it.each(['standalone', 'fullstack'])(
         'utf8',
       ),
     )
+    const guide = await readFile(
+      path.join(root, 'demo/.better-nest/BUILD.md'),
+      'utf8',
+    )
+    expect(guide).toContain('prisma/models/post.prisma')
+    expect(guide).toContain('Export concrete CreatePostDto and UpdatePostDto')
+    expect(guide).not.toContain('src/database/schema/posts.schema.ts')
     const { setup: layout, ...stack } = values
     expect(saved).toMatchObject({
       ...stack,
@@ -1432,7 +1457,16 @@ it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling
   ])
   expect(fixed.responses).toBeUndefined()
   expect(agent.responses.default).toBe('native')
-  expect({ ...fixed, db: agent.db, responses: agent.responses }).toEqual(agent)
+  expect(fixed.posts).toBeUndefined()
+  expect(runCli(root, 'bad', '--posts', 'yes', '--yes').stderr).toContain(
+    '--posts requires --mode agent',
+  )
+  expect({
+    ...fixed,
+    db: agent.db,
+    responses: agent.responses,
+    posts: agent.posts,
+  }).toEqual(agent)
   expect(
     runCli(root, 'unsupported', '--responses', 'standard', '--yes').stderr,
   ).toContain('--responses requires --mode agent.')

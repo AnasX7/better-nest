@@ -1,0 +1,1 @@
+Export createPostSchema as a strict Zod object and CreatePostDto as z.infer<typeof createPostSchema> from create-post.dto.ts. Derive updatePostSchema from createPostSchema.partial() and refine it to require at least one field. Export UpdatePostDto from update-post.dto.ts. In PostsController use @Body({ schema: createPostSchema }) and @Body({ schema: updatePostSchema }).
