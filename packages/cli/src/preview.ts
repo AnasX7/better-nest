@@ -68,6 +68,12 @@ const cookieSharingField = {
   ...authPluginDefaults,
   message: 'Share sign-in across subdomains?',
 }
+const hooksField = {
+  message: 'Run lint and formatting on staged files before each commit?',
+  default: 'no',
+  when: { git: true },
+  options: yesNoOptions,
+}
 const dockerField = {
   message: 'Include application Dockerfiles and Compose?',
   default: 'no',
@@ -384,6 +390,12 @@ export async function preview(
       dockerField.message + ' (agent mode)',
     ).choices(yesNoOptions.map((o) => o.value)),
   )
+  cli.addOption(
+    new Option(
+      '--hooks <choice>',
+      hooksField.message + ' (agent mode)',
+    ).choices(yesNoOptions.map((o) => o.value)),
+  )
   const authPlugins = { bearer: bearerField, admin: adminField, jwt: jwtField }
   for (const [name, field] of Object.entries(authPlugins))
     cli.addOption(
@@ -406,6 +418,11 @@ export async function preview(
       throw new Error('--' + name + ' requires --mode agent.')
   if (fixed && options.crossSubdomainCookies)
     throw new Error('--cross-subdomain-cookies requires --mode agent.')
+  if (fixed && options.hooks) throw new Error('--hooks requires --mode agent.')
+  if (!options.git && options.hooks === 'yes')
+    throw new Error(
+      '--hooks yes requires Git. Remove --no-git to enable hooks.',
+    )
   if (fixed && options.docker)
     throw new Error('--docker requires --mode agent.')
   if (fixed && options.posts) throw new Error('--posts requires --mode agent.')
@@ -429,6 +446,7 @@ export async function preview(
                 responses: responsesField,
                 posts: postsField,
                 docker: dockerField,
+                ...(options.git ? { hooks: hooksField } : {}),
                 ...authPlugins,
                 'cross-subdomain-cookies': cookieSharingField,
               },
@@ -470,6 +488,7 @@ export async function preview(
   let jwt: string = options.jwt ?? jwtField.default
   let admin: string = options.admin ?? adminField.default
   let bearer: string = options.bearer ?? bearerField.default
+  let hooks: string = options.hooks ?? hooksField.default
   let docker: string = options.docker ?? dockerField.default
   let posts: string = options.posts ?? postsField.default
   let responses: string = options.responses ?? responsesField.default
@@ -564,6 +583,8 @@ export async function preview(
       if (!options.yes && !options[key])
         selected[key] = await askChoice(toolFields[key], selected[key])
     }
+    if (!fixed && options.git && !options.yes && !options.hooks)
+      hooks = await askChoice(hooksField, hooks)
     if (!fixed && !options.yes && !options.docker)
       docker = await askChoice(dockerField, docker)
     if (!fixed && !options.yes && !options.responses)
@@ -622,6 +643,7 @@ export async function preview(
           'oxlint + ' + selected.formatter,
           'API docs: ' + selected.docs,
           ...(fixed ? [] : ['Responses: ' + responses, 'Docker: ' + docker]),
+          ...(!fixed && options.git ? ['Pre-commit checks: ' + hooks] : []),
           ...(!fixed && db === 'postgres' ? ['Shared Posts: ' + posts] : []),
           ...(!fixed && auth === 'better-auth'
             ? [
@@ -646,6 +668,7 @@ export async function preview(
         (!options.db ||
           !options.responses ||
           !options.docker ||
+          (options.git && !options.hooks) ||
           (db === 'postgres' && !options.posts) ||
           (auth === 'better-auth' &&
             (!options.crossSubdomainCookies ||
@@ -689,7 +712,7 @@ export async function preview(
     agent,
     handoffOnly,
     mcpServers: servers,
-    recipeVersion: 30,
+    recipeVersion: 31,
     fullVerify: Boolean(options.fullVerify || fullstack),
     setupId: randomUUID(),
     projectName,
@@ -705,6 +728,7 @@ export async function preview(
     jwt,
     crossSubdomainCookies,
     docker,
+    hooks,
     addons: [
       ...(selected.docs === 'none' ? [] : [selected.docs]),
       ...(responses === 'standard' ? ['standard-responses'] : []),
@@ -714,6 +738,7 @@ export async function preview(
       ...(jwt === 'yes' ? ['jwt'] : []),
       ...(crossSubdomainCookies === 'yes' ? ['cross-subdomain-cookies'] : []),
       ...(docker === 'yes' ? ['docker'] : []),
+      ...(hooks === 'yes' ? ['hooks'] : []),
     ],
     ...(fullstack ? { arch: 'monorepo', frontend } : {}),
     http,
@@ -747,6 +772,7 @@ export async function preview(
       if (jwt === 'yes') recipes.push('better-auth-jwt-client')
     }
   }
+  if (hooks === 'yes') recipes.push('hooks')
   if (docker === 'yes') {
     recipes.push('docker')
     if (db === 'postgres') recipes.push('docker-postgres')
@@ -787,6 +813,11 @@ export async function preview(
         ? 'Full verification uses a clean install and exercises the generated tests, production HTTP behavior and any selected database outage checks.'
         : 'Focused verification reuses installed dependencies, builds the API and exercises the selected HTTP behavior. Finish after that smoke test passes.',
     ...instructions,
+    ...(hooks === 'no'
+      ? [
+          'Pre-commit checks are disabled. Omit Husky, lint-staged and their install hooks.',
+        ]
+      : []),
     ...(docker === 'yes'
       ? [
           `Use the root ${lockfileFor(selected.pm)} and \`${frozenInstall(selected.pm)}\` inside the build.`,
@@ -985,6 +1016,9 @@ export async function resume(args: string[]) {
           ...(saved.recipeVersion >= 30 && saved.docker === 'yes'
             ? ['docker']
             : []),
+          ...(saved.recipeVersion >= 31 && saved.hooks === 'yes'
+            ? ['hooks']
+            : []),
         ]))) ||
     (saved.recipeVersion >= 16 &&
       !(saved.db === 'postgres'
@@ -993,6 +1027,11 @@ export async function resume(args: string[]) {
           saved.db === 'none' &&
           saved.orm === 'none' &&
           saved.auth === 'none')) ||
+    (saved.recipeVersion >= 31 &&
+      !(
+        saved.hooks === 'no' ||
+        (saved.hooks === 'yes' && saved.git === true)
+      )) ||
     (saved.recipeVersion >= 30 && !['yes', 'no'].includes(saved.docker)) ||
     (saved.recipeVersion >= 29 &&
       !(
@@ -1025,7 +1064,7 @@ export async function resume(args: string[]) {
     saved.projectName !== projectName ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24, 25, 26, 27, 28, 29, 30,
+      22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
     ].includes(saved.recipeVersion) ||
     (saved.recipeVersion >= 10 &&
       (saved.arch === 'monorepo'

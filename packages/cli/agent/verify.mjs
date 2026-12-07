@@ -4,6 +4,7 @@ import { lockfileFor, apiScript, frozenInstall } from './package-manager.mjs'
 import {
   runManager,
   checkPackage,
+  checkPreCommit,
   checkTooling,
   checkToolingFiles,
   checkEnvironmentExample,
@@ -597,8 +598,13 @@ async function verify() {
   if (
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24, 25, 26, 27, 28, 29, 30,
+      22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
     ].includes(config.recipeVersion) ||
+    (config.recipeVersion >= 31 &&
+      !(
+        config.hooks === 'no' ||
+        (config.hooks === 'yes' && config.git === true)
+      )) ||
     (config.recipeVersion >= 30 && !['yes', 'no'].includes(config.docker)) ||
     (config.recipeVersion >= 29 &&
       !(
@@ -680,6 +686,8 @@ async function verify() {
         stack.addons.push('cross-subdomain-cookies')
       if (config.recipeVersion >= 30 && config.docker === 'yes')
         stack.addons.push('docker')
+      if (config.recipeVersion >= 31 && config.hooks === 'yes')
+        stack.addons.push('hooks')
     }
     if (config.recipeVersion >= 4) {
       assert.ok(
@@ -729,6 +737,8 @@ async function verify() {
         : [['api', '.']]
     for (const [scope, directory] of scopes) {
       const files = await readdir(directory)
+      if (config.recipeVersion >= 31)
+        await checkPreCommit(config, directory, files)
       if (config.recipeVersion >= 30) {
         const expected = []
         if (config.docker === 'yes') {

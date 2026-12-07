@@ -12,6 +12,7 @@ export function quickstart(
   routes?: {
     prefix: string
     responses?: string
+    hooks?: boolean
     docker?: boolean
     posts?: boolean
     crossSubdomainCookies?: boolean
@@ -76,6 +77,13 @@ export function quickstart(
       fullstack
         ? 'Open http://localhost:3000 for the web app. Check API readiness at http://localhost:3001/health.'
         : 'Check API readiness at http://localhost:3000/health.',
+      ...(routes?.hooks
+        ? [
+            'Installing development dependencies activates the Git pre-commit hook. Each commit runs Oxlint fixes and the selected formatter on matching staged files. To run the same checks manually, use `' +
+              pm +
+              ' run lint:staged`.',
+          ]
+        : []),
       ...(routes?.docker
         ? [
             '## Run with Docker Compose',

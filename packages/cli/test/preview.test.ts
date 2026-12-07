@@ -1,11 +1,13 @@
-import { spawnSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import {
+  appendFile,
   mkdir,
   mkdtemp,
   readFile,
   readdir,
   rename,
   rm,
+  symlink,
   writeFile,
 } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -89,7 +91,8 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 30,
+    recipeVersion: 31,
+    hooks: 'no',
     docker: 'no',
     crossSubdomainCookies: 'no',
     jwt: 'no',
@@ -216,6 +219,137 @@ it.each([
     expect(verify.stderr).toContain('Unexpected Docker layout')
   },
 )
+
+it.each([
+  ['npm', 'standalone', 'oxfmt'],
+  ['pnpm', 'fullstack', 'prettier'],
+  ['bun', 'standalone', 'oxfmt'],
+])(
+  'configures a single root %s hook for %s with %s',
+  async (pm, setup, formatter) => {
+    const root = await workspace()
+    const result = run(
+      root,
+      'demo',
+      '--pm',
+      pm,
+      '--setup',
+      setup,
+      '--formatter',
+      formatter,
+      '--hooks',
+      'yes',
+      '--no-install',
+      '--yes',
+    )
+    expect(result.status, result.stderr).toBe(0)
+    const dir = path.join(root, 'demo')
+    const manifest = async (base: string) =>
+      JSON.parse(await readFile(path.join(dir, base, 'package.json'), 'utf8'))
+    const pkg = await manifest('.')
+    expect(pkg.scripts.prepare).toContain('node .husky/install.mjs')
+    expect(pkg.devDependencies).toHaveProperty('lint-staged')
+    expect(pkg.devDependencies).toHaveProperty('husky')
+    expect(await readFile(path.join(dir, '.husky/pre-commit'), 'utf8')).toBe(
+      pm + ' run lint:staged\n',
+    )
+    const saved = JSON.parse(
+      await readFile(path.join(dir, '.better-nest/better-nest.json'), 'utf8'),
+    )
+    expect(saved.addons).toContain('hooks')
+    expect(saved.hooks).toBe('yes')
+    expect(runCli(root, 'resume', 'demo', '--handoff').status).toBe(0)
+    for (const app of setup === 'fullstack'
+      ? ['apps/api', 'apps/web']
+      : ['.']) {
+      const appPkg = await manifest(app)
+      expect(Object.values(appPkg['lint-staged'])).toContainEqual([
+        'oxlint --fix',
+        formatter + ' --write',
+      ])
+      if (app !== '.') {
+        expect(appPkg.devDependencies.husky).toBeUndefined()
+        expect(await readdir(path.join(dir, app))).not.toContain('.husky')
+      }
+    }
+  },
+)
+
+it('commits the formatted index while preserving a partially staged file', async () => {
+  const root = await workspace()
+  const result = run(root, 'demo', '--hooks', 'yes', '--yes')
+  expect(result.status, result.stderr).toBe(0)
+  const cwd = path.join(root, 'demo')
+  // Reuse the repository's installed hook tools for this offline regression test.
+  await symlink(
+    path.resolve(import.meta.dirname, '../../../node_modules'),
+    path.join(cwd, 'node_modules'),
+    'junction',
+  )
+  const env = {
+    ...process.env,
+    HUSKY: '1',
+    NODE_ENV: 'development',
+    GIT_AUTHOR_NAME: 'Hook test',
+    GIT_COMMITTER_NAME: 'Hook test',
+    GIT_AUTHOR_EMAIL: 'hook@example.test',
+    GIT_COMMITTER_EMAIL: 'hook@example.test',
+  }
+  const git = (...args: string[]) =>
+    execFileSync('git', ['-c', 'commit.gpgsign=false', ...args], {
+      cwd,
+      env,
+      encoding: 'utf8',
+      stdio: 'pipe',
+    })
+  git('init', '--quiet')
+  execFileSync(process.execPath, ['.husky/install.mjs'], { cwd, env })
+  const name = 'partial file.ts'
+  const file = path.join(cwd, name)
+  const spacer = '// unchanged\n'.repeat(12)
+  await writeFile(file, 'export const value = 0;\n' + spacer)
+  git('add', 'package.json', name)
+  git('commit', '-qm', 'baseline')
+  await writeFile(file, 'export const value={n:1};\n' + spacer)
+  git('add', name)
+  await appendFile(file, '// unstaged only\n')
+  git('commit', '-qm', 'update')
+  const committed = git('show', 'HEAD:' + name)
+  expect(committed).toContain('value = { n: 1 }')
+  expect(committed).not.toContain('unstaged only')
+  expect(await readFile(file, 'utf8')).toBe(committed + '// unstaged only\n')
+}, 15000)
+
+it('skips pre-commit checks with --no-git and keeps the opt-in out of fixed mode', async () => {
+  const root = await workspace()
+  const fields = (...args: string[]) =>
+    JSON.parse(run(root, '--choices-json', ...args).stdout).fields
+  expect(fields().hooks).toMatchObject({ default: 'no', when: { git: true } })
+  expect(fields('--no-git').hooks).toBeUndefined()
+  expect(fields('--mode', 'fixed').hooks).toBeUndefined()
+  expect(runCli(root, 'bad', '--hooks', 'yes', '--yes').stderr).toContain(
+    '--hooks requires --mode agent',
+  )
+  expect(
+    run(root, 'bad', '--hooks', 'yes', '--no-git', '--yes').stderr,
+  ).toContain('--hooks yes requires Git')
+  expect(await readdir(root)).toEqual(['test-tools'])
+  for (const [name, ...flags] of [['without-git', '--no-git'], ['default']]) {
+    expect(run(root, name, ...flags, '--yes').status).toBe(0)
+    const dir = path.join(root, name)
+    const pkg = JSON.parse(
+      await readFile(path.join(dir, 'package.json'), 'utf8'),
+    )
+    expect(await readdir(dir)).not.toContain('.husky')
+    expect(pkg['lint-staged']).toBeUndefined()
+    expect(pkg.devDependencies.husky).toBeUndefined()
+    expect(pkg.devDependencies['lint-staged']).toBeUndefined()
+    expect(pkg.scripts.prepare).toBeUndefined()
+    expect(
+      await readFile(path.join(dir, '.better-nest/BUILD.md'), 'utf8'),
+    ).not.toContain('## Pre-commit checks')
+  }
+})
 
 it('isolates a no-database full-stack build after a PostgreSQL and auth build', async () => {
   const root = await workspace()
@@ -1675,6 +1809,7 @@ it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling
     ...fixed,
     db: agent.db,
     docker: agent.docker,
+    hooks: agent.hooks,
     responses: agent.responses,
     posts: agent.posts,
     bearer: agent.bearer,

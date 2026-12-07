@@ -65,7 +65,12 @@ export function checkPackage(pkg, config, scope, file) {
     '@nestjs/bullmq',
     '@nestjs/cache-manager',
     '@aws-sdk/client-s3',
-    'husky',
+    ...(config.recipeVersion >= 31
+      ? config.hooks === 'yes' &&
+        (scope === 'root' || config.arch === 'standalone')
+        ? []
+        : ['husky', 'lint-staged']
+      : ['husky']),
     ...(config.recipeVersion >= 6
       ? [
           'mongodb',
@@ -219,6 +224,64 @@ fs.writeFileSync(path.join(__dirname, process.argv[2] + '.json'), JSON.stringify
   } finally {
     for (const [file, original] of originals) await writeFile(file, original)
     await rm(probe, { force: true })
+  }
+}
+
+export async function checkPreCommit(config, directory, files) {
+  const pkg = JSON.parse(
+    await readFile(path.join(directory, 'package.json'), 'utf8'),
+  )
+  const enabled = config.hooks === 'yes'
+  const owner = enabled && directory === '.'
+  assert.equal(
+    files.includes('.husky'),
+    owner,
+    'Unexpected Husky layout in ' + directory,
+  )
+  assert.equal(
+    Boolean(pkg['lint-staged']),
+    enabled,
+    'Unexpected lint-staged configuration in ' + directory,
+  )
+  assert.equal(
+    Boolean(pkg.scripts?.['lint:staged']),
+    owner,
+    'Unexpected lint:staged script in ' + directory,
+  )
+  assert.equal(
+    /husky/.test(pkg.scripts?.prepare ?? ''),
+    owner,
+    'Unexpected Husky prepare script in ' + directory,
+  )
+  for (const tool of ['husky', 'lint-staged'])
+    assert.equal(
+      Boolean(pkg.devDependencies?.[tool]),
+      owner,
+      'Unexpected ' + tool + ' dev dependency in ' + directory,
+    )
+  if (owner) {
+    assert.equal(
+      (await readFile('.husky/pre-commit', 'utf8')).trim(),
+      config.pm + ' run lint:staged',
+      'Pre-commit must use the selected package manager',
+    )
+    if (
+      config.install &&
+      process.env.HUSKY !== '0' &&
+      process.env.NODE_ENV !== 'production'
+    ) {
+      const hooksPath = execFileSync(
+        'git',
+        ['config', '--local', '--get', 'core.hooksPath'],
+        { encoding: 'utf8' },
+      ).trim()
+      assert.equal(
+        hooksPath,
+        '.husky/_',
+        'Install the project-local Husky hooks',
+      )
+      await access(path.join(hooksPath, 'pre-commit'))
+    }
   }
 }
 

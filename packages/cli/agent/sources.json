@@ -143,5 +143,9 @@
   "docker-workspace": {
     "Turborepo Docker builds": "https://turborepo.com/docs/guides/tools/docker",
     "Compose service networking": "https://docs.docker.com/compose/how-tos/networking/"
+  },
+  "hooks": {
+    "Husky setup and CI": "https://typicode.github.io/husky/how-to.html",
+    "lint-staged configuration and partially staged files": "https://github.com/lint-staged/lint-staged#readme"
   }
 }

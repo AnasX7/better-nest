@@ -11,6 +11,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import path from 'node:path'
+import { configurePreCommit } from './pre-commit'
 import { quickstart } from './quickstart'
 import { configureFullstack } from './fullstack-scaffold'
 import {
@@ -29,6 +30,7 @@ export interface ScaffoldSettings {
   auth: string
   frontend?: string
   pm?: string
+  hooks?: string
   docker?: string
   crossSubdomainCookies?: string
   jwt?: string
@@ -285,6 +287,21 @@ export async function scaffoldNest(
       await writeFile(file, JSON.stringify(manifest, null, 2) + '\n')
     }
   }
+  if (git && settings.hooks === 'yes') {
+    await configurePreCommit(
+      stage,
+      fullstack ? [api, path.join(stage, 'apps/web')] : [api],
+      pm,
+      settings.formatter!,
+      {
+        husky: npm(['view', 'husky@latest', 'version'], true).trim(),
+        'lint-staged': npm(
+          ['view', 'lint-staged@latest', 'version'],
+          true,
+        ).trim(),
+      },
+    )
+  }
   const webIgnore = start ? '\n.output/\n.nitro/' : '\n.next/'
   await appendFile(
     path.join(stage, '.gitignore'),
@@ -306,6 +323,7 @@ export async function scaffoldNest(
             prefix: '/api',
             responses: settings.responses,
             posts: settings.posts === 'yes',
+            hooks: settings.hooks === 'yes',
             docker: settings.docker === 'yes',
             crossSubdomainCookies: settings.crossSubdomainCookies === 'yes',
             jwt: settings.jwt === 'yes',

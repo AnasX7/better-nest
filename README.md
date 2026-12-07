@@ -60,6 +60,8 @@ With Better Auth, agent mode independently offers user administration via `--adm
 
 With Better Auth, select `--jwt yes` to issue signed JWTs for other services (agent mode, default `no`). A signed-in client requests a token from `/api/auth/token` and a consuming service verifies it with the public keys at `/api/auth/jwks`. This choice is independent of admin and bearer tokens.
 
+In agent mode, opt into Husky and lint-staged with `--hooks yes` (default `no`). One root pre-commit hook runs Oxlint fixes and the selected formatter on staged files. The CLI and Codex skill skip this choice with `--no-git`.
+
 In agent mode, select `--docker yes` to include application Dockerfiles and Compose. The default is `no`. Images use the selected package manager and root lockfile. PostgreSQL setups include a migration service. Full-stack setups publish the web app and proxy API requests internally.
 
 Select `--cross-subdomain-cookies yes` in agent mode with Better Auth to configure shared sign-in across sibling subdomains. The default is `no`. The generated README shows how to set a deployment cookie domain and exact trusted origins. Local development uses host-only cookies by default.
