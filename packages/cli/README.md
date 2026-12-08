@@ -48,11 +48,13 @@ Visit [the greeting](http://localhost:3000/api) or [the health endpoint](http://
 
 ## Use the Codex skill
 
-With `bn` installed on the machine where Codex runs, install the skill once.
+Install the skill once on the machine where Codex runs.
 
 ```sh
-bn skill install codex
+npx --yes create-better-nest@latest skill install codex
 ```
+
+The skill uses `bn` when available and falls back to `npx`. To update an existing copy, rerun the install command with `--force`.
 
 Open a new Codex chat in the parent folder and select `/better-nest`. Pick your stack and confirm once. Codex scaffolds and verifies the project in the same chat. For agent-mode PostgreSQL verification, have Docker running.
 
