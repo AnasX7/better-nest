@@ -1,5 +1,9 @@
 # create-better-nest
 
+## 2.0.3
+
+- The Codex skill now uses `npx` when `bn` is unavailable and keeps the same CLI version for choices, scaffolding, and resume.
+
 ## 2.0.2
 
 - Lead with `bn new my-app` in the CLI help and README, and show the full command and shortcut.
