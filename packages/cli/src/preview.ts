@@ -336,7 +336,7 @@ export async function preview(
     ]),
   )
   const fields = { ...questions, ...toolFields }
-  const cli = new Command(defaultMode === 'fixed' ? 'bn' : 'bn preview')
+  const cli = new Command(defaultMode === 'fixed' ? 'bn new' : 'bn preview')
     .description(
       'Create a Nest API or full-stack Turborepo. Use bn skill install codex to install the Codex skill.',
     )
@@ -367,6 +367,11 @@ export async function preview(
       'Generate files and leave installation and checks pending',
     )
     .option('-y, --yes', 'Accept defaults and skip prompts')
+  if (defaultMode === 'fixed')
+    cli.addHelpText(
+      'before',
+      'Scaffold a project:\n  bn new my-app\n  better-nest new my-app  (full command)\n  bn my-app               (shortcut)\n',
+    )
   for (const [key, choice] of Object.entries(fields))
     cli.addOption(
       new Option('--' + key + ' <choice>', choice.message).choices(
