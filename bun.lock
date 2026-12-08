@@ -16,7 +16,7 @@
     },
     "packages/cli": {
       "name": "create-better-nest",
-      "version": "2.0.1",
+      "version": "2.0.2",
       "bin": {
         "better-nest": "./dist/index.cjs",
         "create-better-nest": "./dist/index.cjs",

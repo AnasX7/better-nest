@@ -1,5 +1,10 @@
 # create-better-nest
 
+## 2.0.2
+
+- Lead with `bn new my-app` in the CLI help and README, and show the full command and shortcut.
+- Document the recommended Node.js LTS versions and how to scaffold with `bunx`.
+
 ## 2.0.1
 
 - Update the npm README to show the Better Nest banner with the NestJS logo.

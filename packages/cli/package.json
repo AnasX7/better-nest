@@ -1,6 +1,6 @@
 {
   "name": "create-better-nest",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "Scaffold NestJS APIs and full-stack TypeScript projects with fixed templates or a coding agent.",
   "author": "Anas <anas@example.com>",
   "license": "MIT",
