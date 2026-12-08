@@ -10,10 +10,21 @@ Build a NestJS API on its own or pair it with Next.js or TanStack Start in a Tur
 
 ## Quick start
 
-With **Node.js 24 LTS** installed, run this from the folder where you keep your projects.
+Use **Node.js 24.15+ (LTS releases)**.
 
 ```sh
-npx create-better-nest@latest my-app
+npm install --global create-better-nest
+bn new my-app
+```
+
+The full command is `better-nest new my-app`. You can also use `bn my-app` as a shortcut.
+
+For a one-time run, choose either command.
+
+```sh
+npx create-better-nest@latest new my-app
+# or with Bun
+bunx create-better-nest@latest new my-app --pm bun
 ```
 
 Choose your stack in the prompts. Open `my-app/README.md` for the exact startup command and any database migrations your choices require.
@@ -21,26 +32,19 @@ Choose your stack in the prompts. Open `my-app/README.md` for the exact startup 
 For a standalone API with npm and no database, run these three commands.
 
 ```sh
-npx create-better-nest@latest my-api --setup standalone --db none --pm npm --yes
+npx create-better-nest@latest new my-api --setup standalone --db none --pm npm --yes
 cd my-api
 npm run start:dev
 ```
 
 Visit [the greeting](http://localhost:3000/api) or [the health endpoint](http://localhost:3000/health).
 
-## Install the CLI
+## Scaffold modes
 
-For repeated use, install the `bn` command.
-
-```sh
-npm install --global create-better-nest
-bn my-app
-```
-
-| Mode            | Command                  | How it builds                                                                                                             |
-| --------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------- |
-| Fixed (default) | `bn my-app`              | Generates from bundled templates with pinned dependencies.                                                                |
-| Agent           | `bn my-app --mode agent` | Uses official framework initializers and gives your coding agent the integration and verification steps for your choices. |
+| Mode            | Command                      | How it builds                                                                                                             |
+| --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Fixed (default) | `bn new my-app`              | Generates from bundled templates with pinned dependencies.                                                                |
+| Agent           | `bn new my-app --mode agent` | Uses official framework initializers and gives your coding agent the integration and verification steps for your choices. |
 
 ## Use the Codex skill
 

@@ -70,7 +70,9 @@ async function main() {
     .description(
       'Better-Nest CLI (bn) - Scaffold and develop production-grade NestJS applications\n\n' +
         'Commands & Developer Workflows:\n' +
-        '  bn [projectName]               Scaffold from fixed v2 templates (default)\n' +
+        '  bn new my-app                  Scaffold from fixed v2 templates (default)\n' +
+        '  better-nest new my-app         Full command\n' +
+        '  bn my-app                      Shortcut for bn new my-app\n' +
         '  bn preview [projectName]        Build with a coding agent (v2 preview)\n' +
         '  bn skill install codex          Install /better-nest for Codex\n' +
         '  bn resume <projectName>         Continue a saved preview handoff\n' +
