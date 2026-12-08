@@ -10,7 +10,7 @@ Build a NestJS API on its own or pair it with Next.js or TanStack Start in a Tur
 
 ## Quick start
 
-With **Node.js 24 LTS** installed, run these commands from the folder where you keep your projects.
+Use **Node.js 24.15+ (LTS releases)**.
 
 ```sh
 npm install --global create-better-nest
@@ -19,10 +19,12 @@ bn new my-app
 
 The full command is `better-nest new my-app`. You can also use `bn my-app` as a shortcut.
 
-For a one-time run, use `npx`.
+For a one-time run, choose either command.
 
 ```sh
 npx create-better-nest@latest new my-app
+# or with Bun
+bunx create-better-nest@latest new my-app --pm bun
 ```
 
 Choose your stack in the prompts. Open `my-app/README.md` for the exact startup command and any database migrations your choices require.
