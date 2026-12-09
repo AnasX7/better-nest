@@ -1,0 +1,25 @@
+{{#if openapi}}
+import { ApiPropertyOptional, ApiSchema } from '@nestjs/swagger'
+{{/if}}
+import { IsString, Length, MinLength, ValidateIf } from 'class-validator'
+
+{{#if openapi}}
+@ApiSchema({ name: 'UpdatePostRequest' })
+{{/if}}
+export class UpdatePostDto {
+{{#if openapi}}
+  @ApiPropertyOptional({ example: 'Release notes' })
+{{/if}}
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @Length(1, 120)
+  title?: string
+
+{{#if openapi}}
+  @ApiPropertyOptional({ example: 'Better Nest now supports separate repositories.' })
+{{/if}}
+  @ValidateIf((_, value) => value !== undefined)
+  @IsString()
+  @MinLength(1)
+  content?: string
+}

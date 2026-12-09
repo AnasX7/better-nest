@@ -3,34 +3,47 @@ import { NestFactory } from '@nestjs/core'
 import { {{adapter}}Adapter } from '@nestjs/platform-{{http}}'
 {{#if fastify}}
 import fastifyHelmet from '@fastify/helmet'
+import { fastify } from 'fastify'
 {{else}}
 import helmet from 'helmet'
 {{/if}}
 import { Logger } from 'nestjs-pino'
 
 import { AppModule } from './app.module.js'
-import { configureRouting } from './common/configure-routing.js'
 {{#if openapi}}
 import { setupOpenApi } from './common/openapi/setup-openapi.js'
 {{/if}}
 import type { Env } from './config/env.validation.js'
 
 async function bootstrap() {
-  const adapter = new {{adapter}}Adapter()
-{{#if fastify}}
-  await adapter.getInstance().register(fastifyHelmet)
-{{/if}}
-  const app = await NestFactory.create(AppModule, adapter, { bufferLogs: true{{#if sessions}}, bodyParser: false{{/if}} })
-  app.useLogger(app.get(Logger))
+  const app = await NestFactory.create(
+    AppModule,
+    new {{adapter}}Adapter({{#if fastify}}fastify().register(fastifyHelmet){{/if}}),
+    { bufferLogs: true{{#if sessions}}, bodyParser: false{{/if}} },
+  )
+  const logger = app.get(Logger)
+  app.useLogger(logger)
 {{#unless fastify}}
   app.use(helmet())
 {{/unless}}
-  configureRouting(app)
-  const env = app.get<ConfigService<{ env: Env }, true>>(ConfigService).get('env', {infer: true})
+  app.setGlobalPrefix('api', { exclude: ['health'{{#if sessions}}, 'api/auth', 'api/auth/*path'{{/if}}] })
+
+  const env = app.get(ConfigService).getOrThrow<Env>('env')
 {{#if openapi}}
   if (env.NODE_ENV !== 'production' || env.ENABLE_DOCS) setupOpenApi(app);
 {{/if}}
   app.enableShutdownHooks();
   await app.listen(env.PORT, "0.0.0.0");
+  if (env.NODE_ENV === 'development') {
+    const origin = new URL(await app.getUrl())
+    origin.hostname = 'localhost'
+    logger.log(`Application: ${origin.origin}/api`)
+{{#if openapi}}
+    logger.log(`API docs: ${origin.origin}/docs{{#if scalar}}{{#if sessions}} (Application API and Authentication){{/if}}{{/if}}`)
+{{#if swaggerAuth}}
+    logger.log(`Better Auth docs: ${origin.origin}/api/auth/reference`)
+{{/if}}
+{{/if}}
+  }
 }
 await bootstrap();

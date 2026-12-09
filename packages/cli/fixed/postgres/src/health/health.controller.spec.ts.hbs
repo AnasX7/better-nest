@@ -1,7 +1,12 @@
 import { Test } from "@nestjs/testing";
 import { ServiceUnavailableException } from "@nestjs/common";
+{{#unless prisma}}
+import { getDrizzleToken } from '@nestjs/drizzle'
+{{/unless}}
 
-import { {{provider}} } from "../database/{{providerFile}}.js";
+{{#if prisma}}
+import { PrismaService } from "../database/prisma.service.js";
+{{/if}}
 import { HealthController } from "./health.controller.js";
 
 describe("HealthController", () => {
@@ -10,9 +15,9 @@ describe("HealthController", () => {
       controllers: [HealthController],
       providers: [
         {
-          provide: {{provider}},
+          provide: {{#if prisma}}{{provider}}{{else}}getDrizzleToken(){{/if}},
           useValue: {
-            checkReadiness: vi.fn().mockRejectedValue(new Error("offline")),
+            {{#if prisma}}checkReadiness{{else}}execute{{/if}}: vi.fn().mockRejectedValue(new Error("offline")),
           },
         },
       ],

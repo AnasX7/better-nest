@@ -1,13 +1,17 @@
 import { Controller, Get } from '@nestjs/common'
+{{#if openapi}}
+import { ApiOperation, ApiTags } from '@nestjs/swagger'
+{{/if}}
 
-{{#if standard}}
-import { SkipTransform } from '../common/decorators/skip-transform.decorator.js'
-
-@SkipTransform()
+{{#if openapi}}
+@ApiTags('Health')
 {{/if}}
 @Controller('health')
 export class HealthController {
   @Get()
+{{#if openapi}}
+  @ApiOperation({ summary: 'Check readiness' })
+{{/if}}
   health() {
     return { status: 'ok' }
   }

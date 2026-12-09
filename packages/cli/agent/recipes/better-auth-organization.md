@@ -1,0 +1,3 @@
+## Organizations
+
+Register `organization()` from `better-auth/plugins` in the shared createAuth factory. For a selected web client add `organizationClient()` from `better-auth/client/plugins` in src/lib/auth-client.ts. Regenerate auth models with the selected ORM, commit its migration, and verify organization, member, invitation and session.activeOrganizationId on an empty PostgreSQL database. Test that a signed-in user can create an organization and another user cannot access its members. Treat organization membership as independent of the global admin plugin. The shared Posts sample stays shared.

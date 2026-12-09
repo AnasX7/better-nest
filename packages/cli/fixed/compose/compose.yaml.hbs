@@ -38,6 +38,7 @@ services:
       db:
         condition: service_healthy
 {{/if}}
+{{#if backend}}
   api:
     build:
       context: .
@@ -73,6 +74,7 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+{{/if}}
 {{#if fullstack}}
   web:
     build:
@@ -80,14 +82,25 @@ services:
       dockerfile: apps/web/Dockerfile
     environment:
       PORT: 3000
+{{#if backend}}
       API_ORIGIN: http://api:3001
     depends_on:
       api:
         condition: service_healthy
 {{/if}}
+{{/if}}
     ports:
+{{#if paired}}
+      - "127.0.0.1:${APP_PORT:-3001}:3001"
+{{else}}
       - "127.0.0.1:${APP_PORT:-3000}:3000"
+{{/if}}
 {{#if postgres}}
 volumes:
   data:
+{{/if}}
+{{#if paired}}
+networks:
+  default:
+    name: {{network}}
 {{/if}}

@@ -30,16 +30,18 @@ const args = process.argv.slice(2)
 if (args[0] === 'view') console.log(args[1] === 'nitro@latest' ? '3.0.261103-rc' : '12.0.15')
 else if (args[0] === 'install' && args.includes('--package-lock-only')) fs.writeFileSync('package-lock.json','{}')
 else if (args[0] === '--version') console.log('11.0.0')
-else if (args.includes('tanstack')) {
-  for (const flag of ['--blank','--intent','--no-git','--no-install','nitro']) if (!args.includes(flag)) process.exit(2)
-  fs.mkdirSync('apps/web',{recursive:true})
-  fs.writeFileSync('apps/web/package.json',JSON.stringify({name:'web',scripts:{dev:'vite dev'},dependencies:{'@tanstack/react-start':'1',nitro:'3.0.260610-beta'}}))
-}
-else if (args.includes('create-next-app')) {
-  if (!args.includes('--disable-git') || !args.includes('--skip-install') || !args.includes('--app')) process.exit(2)
-  fs.mkdirSync('apps/web',{recursive:true})
-  if (args.includes('--use-pnpm')) fs.writeFileSync('apps/web/pnpm-workspace.yaml','allowBuilds: { sharp: false }')
-  fs.writeFileSync('apps/web/package.json',JSON.stringify({name:'web',scripts:{dev:'next dev'},dependencies:{next:'16.4.6'}}))
+else if (args.some(arg=>arg.startsWith('shadcn@'))) {
+  const start=args[args.indexOf('--template')+1]==='start'
+  for (const flag of ['init','--no-monorepo','card','--yes']) if (!args.includes(flag)) process.exit(2)
+  const src=start?'web/src/':'web/'
+  const css=start?'src/styles.css':'app/globals.css'
+  for(const dir of [src+'lib',src+'components/ui',require('node:path').dirname('web/'+css)]) fs.mkdirSync(dir,{recursive:true})
+  for(const component of args.slice(args.indexOf('card'))) fs.writeFileSync(src+'components/ui/'+component+'.tsx','export {}')
+  fs.writeFileSync(src+'lib/utils.ts','export {}')
+  fs.writeFileSync('web/'+css,'@import "tailwindcss";')
+  if(!start) fs.writeFileSync('web/postcss.config.mjs','export default {}')
+  fs.writeFileSync('web/components.json',JSON.stringify({tailwind:{css}}))
+  fs.writeFileSync('web/package.json',JSON.stringify({dependencies:{tailwindcss:'4',...(start?{'@tanstack/react-start':'1'}:{next:'16.4.6'})}}))
 }
 else if (args[0] === 'exec' && args.some(arg => /^(oxfmt|prettier|prisma)@[0-9]/.test(arg))) process.exit(0)
 else if (args.includes('@nestjs/skills@latest') || args.includes('skills@latest')) process.exit(0)
@@ -50,11 +52,21 @@ else {
 `,
     { mode: 0o755 },
   )
-  await writeFile(
-    path.join(tools, 'pnpm'),
-    '#!/usr/bin/env node\nif(process.argv[2] !== "--version") process.exit(2);console.log("11.25.0")\n',
-    { mode: 0o755 },
-  )
+  for (const pm of ['pnpm', 'bun']) {
+    const original =
+      pm === 'bun'
+        ? execFileSync('which', ['bun'], { encoding: 'utf8' }).trim()
+        : ''
+    await writeFile(
+      path.join(tools, pm),
+      '#!/bin/sh\ncase "$1" in\nx|dlx) exec "$(dirname "$0")/npm" "$@" ;;\n--version) echo ' +
+        (pm === 'pnpm' ? '11.25.0' : '1.4.0') +
+        ' ;;\n*) ' +
+        (original ? 'exec "' + original + '" "$@"' : 'exit 2') +
+        ' ;;\nesac\n',
+      { mode: 0o755 },
+    )
+  }
   roots.push(root)
   return root
 }
@@ -93,7 +105,7 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     await readFile(path.join(handoff, 'better-nest.json'), 'utf8'),
   )
   expect(config).toMatchObject({
-    recipeVersion: 32,
+    recipeVersion: 35,
     hooks: 'no',
     docker: 'no',
     crossSubdomainCookies: 'no',
@@ -115,7 +127,9 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
   expect(plan).not.toContain('## Application Dockerfiles and Compose')
   expect(plan).toContain('ThrottlerModule.forRootAsync')
   expect(plan).toContain('nestjs-pino')
-  expect(plan).toContain('adapter.getInstance().register(fastifyHelmet)')
+  expect(plan).toContain(
+    'new FastifyAdapter(fastify().register(fastifyHelmet))',
+  )
   expect(plan).not.toContain('/api/auth/jwks')
   expect(plan).not.toContain('BETTER_AUTH_COOKIE_DOMAIN')
   expect(plan).not.toContain('admin()')
@@ -135,9 +149,9 @@ it('hands the official Nest scaffold and confirmed stack to a manual agent', asy
     'validationSchema: envSchema.transform((env) => ({ env }))',
   )
   expect(plan).toContain("const env = config.get('env', { infer: true })")
-  expect(plan).toContain('createAuth(database.db, env)')
+  expect(plan).toContain('createAuth(database, env)')
   expect(plan).not.toContain("config.get('BETTER_AUTH_SECRET'")
-  expect(plan).toContain('inject: [Database, ConfigService]')
+  expect(plan).toContain('inject: [getDrizzleToken(), ConfigService]')
   expect(plan).toContain('readCliEnv()')
   expect(plan).not.toContain('@t3-oss/env-core')
   expect(plan).toContain('envSchema.parse(process.env)')
@@ -395,8 +409,8 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
     'yes',
     '--posts',
     'yes',
-    '--responses',
-    'standard',
+    '--organization',
+    'yes',
     '--yes',
     '--agent',
     'codex',
@@ -407,8 +421,8 @@ it('isolates a no-database full-stack build after a PostgreSQL and auth build', 
     path.join(root, 'sessions/.better-nest/BUILD.md'),
     'utf8',
   )
-  expect(first).toContain('createAuth(database.db, env)')
-  expect(first).toContain('@SkipTransform()')
+  expect(first).toContain('createAuth(database, env)')
+  expect(first).not.toContain('@SkipTransform()')
   expect(first).toContain('better-auth/plugins')
   expect(first).toContain('set-auth-token')
   expect(first).toContain('disableSettingJwtHeader: true')
@@ -1001,7 +1015,10 @@ it('keeps layout-specific workspaces, guidance and MCPs isolated across setups',
       expect(resumed.status, resumed.stderr).toBe(0)
     }
   }
-  expect(run(root, 'demo', '--setup', 'frontend-only', '--yes').status).toBe(1)
+  expect(
+    run(root, 'demo', '--setup', 'frontend-only', '--db', 'postgres', '--yes')
+      .status,
+  ).toBe(1)
 })
 
 it('can retry the same workspace if Next initialization fails after Nest succeeds', async () => {
@@ -1012,7 +1029,7 @@ it('can retry the same workspace if Next initialization fails after Nest succeed
     npm,
     working.replace(
       "if (args[0] === 'view')",
-      "if (args.includes('create-next-app')) process.exit(2)\nif (args[0] === 'view')",
+      "if (args.some(arg => arg.startsWith('shadcn@'))) process.exit(2)\nif (args[0] === 'view')",
     ),
   )
   const args = ['demo', '--setup', 'fullstack', '--yes']
@@ -1520,8 +1537,8 @@ it('carries full-stack tooling and API add-ons into the handoff and quickstart',
     'class-validator',
     '--docs',
     'scalar',
-    '--responses',
-    'standard',
+    '--organization',
+    'yes',
     '--yes',
   )
   expect(result.status, result.stderr).toBe(0)
@@ -1533,24 +1550,26 @@ it('carries full-stack tooling and API add-ons into the handoff and quickstart',
     formatter: 'prettier',
     validation: 'class-validator',
     docs: 'scalar',
-    responses: 'standard',
-    addons: ['scalar', 'standard-responses'],
+    responses: 'native',
+    addons: ['scalar', 'organization'],
     lint: 'oxlint',
   })
   expect(await read('custom/README.md')).toContain(
     'pnpm install --frozen-lockfile',
   )
   expect(await read('custom/pnpm-workspace.yaml')).toContain('apps/')
-  expect(await read('custom/pnpm-workspace.yaml')).toContain('sharp: false')
+  expect(await read('custom/apps/web/components.json')).toContain(
+    'src/app/globals.css',
+  )
   expect(await readdir(path.join(root, 'custom/apps/web'))).not.toContain(
     'pnpm-workspace.yaml',
   )
   const api = JSON.parse(await read('custom/apps/api/package.json'))
   expect(api.scripts['format:check']).toBe('prettier --check .')
   const plan = await read('custom/.better-nest/BUILD.md')
-  expect(plan).toContain('@SkipTransform()')
-  expect(plan).toContain('body.data.email')
-  expect(await read('custom/README.md')).toContain('data.email')
+  expect(plan).not.toContain('@SkipTransform()')
+  expect(plan).not.toContain('body.data.email')
+  expect(await read('custom/README.md')).not.toContain('data.email')
   expect(plan).toContain("env.NODE_ENV !== 'production' || env.ENABLE_DOCS")
   expect(await read('custom/README.md')).toContain('ENABLE_DOCS=true')
   const tasks = JSON.parse(await read('custom/turbo.json')).tasks
@@ -1561,6 +1580,11 @@ it('carries full-stack tooling and API add-ons into the handoff and quickstart',
     )
   }
   expect(plan).toContain('src/common/openapi/')
+  expect(plan).toContain('disableDefaultReference: true')
+  expect(plan).toContain('Swagger CLI plugin')
+  expect(plan).toContain('ApiUnauthorizedResponse')
+  expect(plan).toContain('Pass the selected adapter constructor directly')
+  expect(plan).toContain('Better Auth options reference')
   expect(plan).toContain('ValidationPipe')
   expect(plan).not.toContain('StandardSchemaValidationPipe')
 })
@@ -1637,7 +1661,9 @@ it.each(['standalone', 'fullstack'])(
     expect(result.status, result.stderr).toBe(0)
     expect(await readdir(root)).toEqual(['test-tools'])
     const catalog = JSON.parse(result.stdout)
-    expect(catalog.fields.frontend.when).toEqual({ setup: 'fullstack' })
+    expect(catalog.fields.frontend.when).toEqual({
+      setup: ['fullstack', 'frontend-only'],
+    })
     const overrides: Record<string, string> = {
       setup,
       docker: 'yes',
@@ -1657,11 +1683,15 @@ it.each(['standalone', 'fullstack'])(
     }
     const values: Record<string, string> = {}
     for (const [key, field] of Object.entries<{
-      when?: Record<string, string>
+      when?: Record<string, string | string[]>
       options: { value: string }[]
       default: string
     }>(catalog.fields)) {
-      if (Object.entries(field.when ?? {}).some(([k, v]) => values[k] !== v))
+      if (
+        Object.entries(field.when ?? {}).some(([k, v]) =>
+          Array.isArray(v) ? !v.includes(values[k]) : values[k] !== v,
+        )
+      )
         continue
       const value = overrides[key] ?? field.default
       expect(field.options.map((option) => option.value)).toContain(value)
@@ -1812,9 +1842,10 @@ it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling
     runCli(root, '--mode', 'agent', '--choices-json').stdout,
   ).fields
   expect(fixed).toEqual(agent)
-  expect(fixed.responses.default).toBe('native')
+  expect(fixed.responses).toBeUndefined()
   for (const mode of ['fixed', 'agent']) {
     for (const flag of [
+      '--organization',
       '--admin',
       '--bearer',
       '--jwt',
@@ -1918,6 +1949,28 @@ it('keeps fixed templates isolated across repeated layout, ORM, auth and tooling
             ? 'express'
             : 'fastify'),
     ])
+    const nest = JSON.parse(
+      await readFile(path.join(api, 'nest-cli.json'), 'utf8'),
+    )
+    expect(nest.compilerOptions.plugins).toEqual(
+      name === 'plain'
+        ? undefined
+        : [{ name: '@nestjs/swagger', options: { esmCompatible: true } }],
+    )
+    const main = await readFile(path.join(api, 'src/main.ts'), 'utf8')
+    expect(main).toContain('Application: ')
+    expect(main.includes('API docs: ')).toBe(name !== 'plain')
+    expect(main.includes('Better Auth docs: ')).toBe(name === 'sessions')
+    const controller = await readFile(
+      path.join(api, 'src/app.controller.ts'),
+      'utf8',
+    )
+    expect(controller.includes('@ApiOperation')).toBe(name !== 'plain')
+    if (name === 'sessions') {
+      const auth = await readFile(path.join(api, 'src/auth/auth.ts'), 'utf8')
+      expect(auth).toContain('openAPI(')
+      expect(auth).toContain('env.ENABLE_DOCS')
+    }
     expect('better-auth' in pkg.dependencies).toBe(name === 'sessions')
     expect('drizzle-orm' in pkg.dependencies).toBe(name !== 'sessions')
     expect('@prisma/client' in pkg.dependencies).toBe(name === 'sessions')
@@ -1968,8 +2021,8 @@ it.each([
       toggle(admin),
       '--posts',
       toggle(posts),
-      '--responses',
-      posts ? 'standard' : 'native',
+      '--organization',
+      toggle(posts),
       '--docker',
       toggle(posts),
       '--hooks',
@@ -2005,7 +2058,7 @@ it.each([
         expect(dto).toMatch(/@IsString\(\)\n  @Length\(1, 120\)\n  title/)
         expect(dto).toMatch(/string;?\n\n  @/)
       }
-      expect(await read(api, 'src/app.controller.ts')).toMatch(
+      expect(await read(api, 'src/dto/greeting-query.dto.ts')).toMatch(
         /@IsOptional\(\)\n  @IsString\(\)\n  @Length\(1, 80\)\n  name/,
       )
       expect(await read(project, 'compose.yaml')).toContain(
@@ -2018,17 +2071,20 @@ it.each([
       }
     }
     const auth = await read(api, 'src/auth/auth.ts')
+    expect(auth.includes('organization()')).toBe(posts)
+    expect(authTests.includes('limits organization membership')).toBe(posts)
     expect(auth.includes('jwt({')).toBe(jwt)
     expect(auth.includes('bearer()')).toBe(jwt)
     expect(auth.includes('admin()')).toBe(admin)
     expect(auth.includes('crossSubDomainCookies')).toBe(admin)
     const client = await read(web, 'src/lib/auth-client.ts')
+    expect(client.includes('organizationClient()')).toBe(posts)
     expect(client.includes('jwtClient()')).toBe(jwt)
     expect(client.includes('adminClient()')).toBe(admin)
     expect((await readdir(path.join(api, 'src'))).includes('posts')).toBe(posts)
     expect(
       (await read(api, 'src/app.module.ts')).includes('TransformInterceptor'),
-    ).toBe(posts)
+    ).toBe(false)
     expect(
       (await readdir(path.join(web, 'src/routes'))).includes(
         'api.posts.$id.ts',
@@ -2041,10 +2097,12 @@ it.each([
       expect(Boolean(tables['public.user'].columns.role)).toBe(admin)
       expect(Boolean(tables['public.jwks'])).toBe(jwt)
       expect(Boolean(tables['public.posts'])).toBe(posts)
+      expect(Boolean(tables['public.organization'])).toBe(posts)
     } else {
       const models = await read(api, 'prisma/models/auth.prisma')
       expect(models.includes('impersonatedBy')).toBe(admin)
       expect(models.includes('model Jwks')).toBe(jwt)
+      expect(models.includes('model Organization')).toBe(posts)
       expect(
         (await readdir(path.join(api, 'prisma/models'))).includes(
           'post.prisma',
@@ -2096,3 +2154,152 @@ it('renders a public Posts migration without any auth tables', async () => {
   const sql = await readFile(path.join(dir, '0000_baseline.sql'), 'utf8')
   expect(sql.match(/CREATE TABLE "[^"]+"/g)).toEqual(['CREATE TABLE "posts"'])
 })
+
+it.each(['fixed', 'agent'])(
+  'scaffolds both frontend-only frameworks without an upstream in %s mode',
+  async (mode) => {
+    const root = await workspace()
+    for (const frontend of ['next', 'tanstack-start']) {
+      const result = runCli(
+        root,
+        frontend,
+        '--mode',
+        mode,
+        '--setup',
+        'frontend-only',
+        '--frontend',
+        frontend,
+        '--docker',
+        'yes',
+        '--no-git',
+        '--no-install',
+        '--yes',
+        '--agent',
+        'codex',
+        ...(mode === 'agent' ? ['--handoff'] : []),
+      )
+      expect(result.status, result.stderr).toBe(0)
+      const dir = path.join(root, frontend)
+      const read = (file: string) => readFile(path.join(dir, file), 'utf8')
+      const files = await readdir(dir)
+      expect(files).not.toContain('apps')
+      expect(files).not.toContain('turbo.json')
+      expect(files).not.toContain('.git')
+      const pkg = JSON.parse(await read('package.json'))
+      expect(pkg.workspaces).toBeUndefined()
+      expect(pkg.devDependencies.turbo).toBeUndefined()
+      expect(await read('components.json')).toContain('css')
+      expect(await read('compose.yaml')).not.toMatch(/API_ORIGIN|apps\/api/)
+      expect(await read('Dockerfile')).not.toMatch(/API_ORIGIN|apps\/api/)
+      if (frontend === 'next')
+        expect(await read('next.config.ts')).not.toContain('rewrites')
+      else
+        expect(await readdir(path.join(dir, 'src/routes'))).toEqual([
+          '__root.tsx',
+          'index.tsx',
+        ])
+      if (mode === 'agent') {
+        expect(runCli(root, 'resume', frontend, '--handoff').status).toBe(0)
+        expect(await read('.better-nest/BUILD.md')).toContain('repository root')
+        await writeFile(path.join(dir, 'package-lock.json'), '{}')
+        const verify = spawnSync(
+          process.execPath,
+          ['.better-nest/verify.mjs', '--finish'],
+          { cwd: dir, encoding: 'utf8' },
+        )
+        expect(verify.status, verify.stderr).toBe(0)
+        expect(await readdir(dir)).not.toContain('.better-nest')
+      }
+    }
+  },
+)
+
+it.each(['fixed', 'agent'])(
+  'keeps separate repositories independently movable in %s mode',
+  async (mode) => {
+    const root = await workspace()
+    const catalog = JSON.parse(
+      runCli(root, '--mode', mode, '--choices-json').stdout,
+    )
+    expect(catalog.fields.layout.when).toEqual({ setup: 'fullstack' })
+    expect(
+      runCli(
+        root,
+        'wrong',
+        '--setup',
+        'frontend-only',
+        '--layout',
+        'separate',
+        '--yes',
+      ).status,
+    ).toBe(1)
+    for (const git of [true, false]) {
+      const name = git ? 'shop' : 'other'
+      const result = runCli(
+        root,
+        name,
+        '--mode',
+        mode,
+        '--setup',
+        'fullstack',
+        '--layout',
+        'separate',
+        '--frontend',
+        'next',
+        '--agent',
+        'codex',
+        '--yes',
+        '--no-install',
+        '--organization',
+        'yes',
+        '--docker',
+        'yes',
+        ...(git ? ['--hooks', 'yes'] : ['--no-git']),
+        ...(mode === 'agent' ? ['--handoff'] : []),
+      )
+      expect(result.status, result.stderr).toBe(0)
+      const parent = path.join(root, name)
+      const names = [name + '-api', name + '-web']
+      expect(await readdir(parent)).toEqual(names)
+      if (mode === 'agent') {
+        expect(result.stdout).toContain(names[0] + '/.better-nest/BUILD.md')
+        expect(result.stdout).toContain(names[1] + '/.better-nest/BUILD.md')
+        const resumed = runCli(root, 'resume', name, '--handoff')
+        expect(resumed.status, resumed.stderr).toBe(0)
+      }
+      for (const [index, repo] of names.entries()) {
+        const dest = path.join(root, 'relocated-' + repo)
+        await mkdir(dest)
+        await rename(path.join(parent, repo), path.join(dest, repo))
+        const dir = path.join(dest, repo)
+        const read = (file: string) => readFile(path.join(dir, file), 'utf8')
+        const files = await readdir(dir)
+        expect(files.includes('.git')).toBe(git)
+        expect(files.includes('.husky')).toBe(git)
+        expect(files).not.toContain('turbo.json')
+        const manifest = JSON.parse(await read('package.json'))
+        expect(manifest.name).toBe(repo)
+        expect(manifest.workspaces).toBeUndefined()
+        if (mode === 'fixed') expect(files).toContain('package-lock.json')
+        if (index === 1) {
+          expect(await read('src/lib/auth-client.ts')).toContain(
+            'organizationClient',
+          )
+          expect(await read('.env.example')).toBe(
+            'API_ORIGIN=http://localhost:3001\n',
+          )
+          expect(await read('Dockerfile')).not.toMatch(/apps\/|--workspace/)
+          expect(await read('compose.yaml')).toContain('DOCKER_API_ORIGIN')
+        } else if (mode === 'fixed') {
+          expect(await read('.env.example')).toContain('PORT=3001')
+          expect(await read('compose.yaml')).toContain('APP_PORT:-3001}:3001')
+        }
+        if (mode === 'agent') {
+          const resumed = runCli(dest, 'resume', repo, '--handoff')
+          expect(resumed.status, resumed.stderr).toBe(0)
+          expect(await read('.better-nest/BUILD.md')).toContain('3001')
+        }
+      }
+    }
+  },
+)

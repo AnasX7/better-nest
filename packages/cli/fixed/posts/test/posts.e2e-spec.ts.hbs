@@ -40,15 +40,15 @@ it("creates, reads, updates and deletes a persisted post", async () => {
 
     expect(created.status).toBe(201);
 
-    const post = (await created.json()){{#if standard}}.data{{/if}};
+    const post = (await created.json());
     const path = "/" + post.id;
 
-    expect((await (await request("GET", path)).json()){{#if standard}}.data{{/if}}).toEqual(post);
-    expect((await (await request("GET", "")).json()){{#if standard}}.data{{/if}}).toContainEqual(post);
+    expect((await (await request("GET", path)).json())).toEqual(post);
+    expect((await (await request("GET", "")).json())).toContainEqual(post);
 
     const updated = await request("PATCH", path, { title: "Edited" });
 
-    expect((await updated.json()){{#if standard}}.data{{/if}}).toMatchObject({
+    expect((await updated.json())).toMatchObject({
       id: post.id,
       title: "Edited",
       content: "example",

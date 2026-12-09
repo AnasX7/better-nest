@@ -10,12 +10,14 @@ export function quickstart(
   postgres = true,
   agentDocs?: string,
   routes?: {
+    paired?: boolean
     prefix: string
     responses?: string
     hooks?: boolean
     docker?: boolean
     posts?: boolean
     crossSubdomainCookies?: boolean
+    organization?: boolean
     jwt?: boolean
     admin?: boolean
     bearer?: boolean
@@ -82,7 +84,9 @@ export function quickstart(
         '\n```',
       fullstack
         ? 'Open http://localhost:3000 for the web app. Check API readiness at http://localhost:3001/health.'
-        : 'Check API readiness at http://localhost:3000/health.',
+        : 'Check API readiness at http://localhost:' +
+          (routes?.paired ? '3001' : '3000') +
+          '/health.',
       ...(routes?.hooks
         ? [
             'Installing development dependencies activates the Git pre-commit hook. Each commit runs Oxlint fixes and the selected formatter on matching staged files. To run the same checks manually, use `' +
@@ -101,7 +105,9 @@ export function quickstart(
               ' up --build -d\n```',
             (fullstack
               ? 'Open http://localhost:3000 and check /api/health.'
-              : 'Check http://localhost:3000/health.') +
+              : 'Check http://localhost:' +
+                (routes?.paired ? '3001' : '3000') +
+                '/health.') +
               ' Stop the stack with `docker compose --env-file ' +
               env +
               ' down`.',
@@ -130,6 +136,11 @@ export function quickstart(
             'For deployment, set these API environment variables to your own values.',
             '```dotenv\nBETTER_AUTH_URL=https://app.example.com\nBETTER_AUTH_COOKIE_DOMAIN=example.com\nBETTER_AUTH_TRUSTED_ORIGINS=https://admin.example.com\n```',
             'Browsers send the cookie to every subdomain under the chosen parent. Use the narrowest domain you control and trust. List additional trusted HTTP(S) origins separated by commas, with no spaces, paths or wildcards. For localhost, omit both optional variables to use a host-only cookie.',
+          ]
+        : []),
+      ...(routes?.organization
+        ? [
+            'Use Better Auth organization endpoints under /api/auth/organization to manage memberships and invitations. Access to tenant-owned application data must be checked against the authenticated membership.',
           ]
         : []),
       ...(routes?.jwt
@@ -180,6 +191,13 @@ export function quickstart(
             ...(agentDocs === 'none'
               ? []
               : [
+                  ...(sessions
+                    ? [
+                        agentDocs === 'scalar'
+                          ? 'Select Application API or Authentication at /docs.'
+                          : 'Open /api/auth/reference for the Better Auth API reference.',
+                      ]
+                    : []),
                   'Open /docs for the API reference and /openapi.json for its specification. With NODE_ENV=production, set ENABLE_DOCS=true and restart the API to publish both.',
                 ]),
           ]),

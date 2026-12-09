@@ -1,0 +1,14 @@
+{{#if openapi}}
+import { ApiPropertyOptional } from '@nestjs/swagger'
+{{/if}}
+import { IsOptional, IsString, Length } from 'class-validator'
+
+export class GreetingQueryDto {
+{{#if openapi}}
+  @ApiPropertyOptional({ example: 'Alex' })
+{{/if}}
+  @IsOptional()
+  @IsString()
+  @Length(1, 80)
+  name?: string
+}

@@ -33,21 +33,52 @@ if (config.recipeVersion >= 18) {
       bootstrap.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword),
     'Define async function bootstrap() in src/main.ts',
   )
-  if (config.recipeVersion >= 20 && config.http === 'node') {
+  if (
+    config.recipeVersion >= 34 ||
+    (config.recipeVersion >= 20 && config.http === 'node')
+  ) {
+    let foundFactory = false
     function checkFactoryCall(node) {
       if (
         ts.isCallExpression(node) &&
         ts.isPropertyAccessExpression(node.expression) &&
         node.expression.expression.getText(main) === 'NestFactory' &&
         node.expression.name.text === 'create'
-      )
-        assert.ok(
-          !node.typeArguments?.length,
-          'Let NestFactory.create infer the application type in src/main.ts. Omit the type argument and its type import.',
-        )
+      ) {
+        foundFactory = true
+        if (config.recipeVersion >= 34)
+          assert.ok(
+            node.arguments[1] && ts.isNewExpression(node.arguments[1]),
+            'Pass the selected adapter constructor directly to NestFactory.create',
+          )
+        if (config.http === 'node')
+          assert.ok(
+            !node.typeArguments?.length,
+            'Let NestFactory.create infer the application type in src/main.ts. Omit the type argument and its type import.',
+          )
+      }
       ts.forEachChild(node, checkFactoryCall)
     }
     checkFactoryCall(bootstrap.body)
+    if (config.recipeVersion >= 34)
+      assert.ok(
+        foundFactory,
+        'Create the app with NestFactory.create inside bootstrap',
+      )
+  }
+  if (config.recipeVersion >= 33) {
+    const directPrefix = bootstrap.body.statements.some(
+      (statement) =>
+        ts.isExpressionStatement(statement) &&
+        ts.isCallExpression(statement.expression) &&
+        ts.isPropertyAccessExpression(statement.expression.expression) &&
+        statement.expression.expression.name.text === 'setGlobalPrefix' &&
+        statement.expression.arguments[0]?.text === 'api',
+    )
+    assert.ok(
+      directPrefix,
+      'Set the /api prefix directly in bootstrap in src/main.ts',
+    )
   }
   const last = main.statements.at(-1)
   const call =
@@ -237,7 +268,7 @@ if (nestConfig) {
   assert.equal(parse(raw).PORT, fullstack ? 4312 : 4311)
   delete raw.API_PORT
   delete raw.PORT
-  assert.equal(parse(raw).PORT, fullstack ? 3001 : 3000)
+  assert.equal(parse(raw).PORT, fullstack || config.paired ? 3001 : 3000)
   if (config.recipeVersion >= 22) {
     for (const [key, fallback] of [
       ['RATE_LIMIT_MAX', 100],
@@ -309,7 +340,9 @@ if (nestConfig) {
           ? fixture.get(
               (await compiled('database/prisma.service.js')).PrismaService,
             )
-          : fixture.get((await compiled('database/database.js')).Database).db
+          : config.recipeVersion >= 33
+            ? fixture.get(projectRequire('@nestjs/drizzle').getDrizzleToken())
+            : fixture.get((await compiled('database/database.js')).Database).db
         const local = parse({
           ...deployment,
           BETTER_AUTH_URL: 'http://localhost:3000',
@@ -472,6 +505,25 @@ if (withAuth) {
     try {
       const local = fixture.get(consumer)
       const configured = fixture.get(BetterAuthService).instance
+      if (config.recipeVersion >= 34) {
+        const documented = [
+          'baseURL',
+          'basePath',
+          'trustedOrigins',
+          'secret',
+          'database',
+          'emailAndPassword',
+          'plugins',
+          'advanced',
+        ]
+        assert.deepEqual(
+          Object.keys(configured.options).filter((key) =>
+            documented.includes(key),
+          ),
+          documented.filter((key) => Object.hasOwn(configured.options, key)),
+          'Order the selected Better Auth options as in its options reference',
+        )
+      }
       assert.equal(typeof configured.api.getSession, 'function')
       assert.equal(
         local.instance,

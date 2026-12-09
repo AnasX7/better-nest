@@ -4,6 +4,8 @@ Check the installed adapter's package exports and peers. For adapter behavior al
 
 In src/auth/auth.ts define `createAuth(db, env: Env)`. Import Env as a type from src/config/env.validation.ts. Add BETTER_AUTH_URL (an HTTP or HTTPS URL) and BETTER_AUTH_SECRET (at least 32 characters) to envSchema in src/config/env.validation.ts. Pass the validated Env into the factory at both entry points. Configure email/password sign-up and sign-in at /api/auth. Use the same factory in src/auth/auth.cli.ts and at runtime.
 
+Follow the [Better Auth options reference](https://better-auth.com/docs/reference/options) when ordering the selected keys in betterAuth({ ... }). For this scaffold the order is `baseURL`, `basePath`, `trustedOrigins`, `secret`, `database`, `emailAndPassword`, `plugins`, `advanced`. Omit unused options.
+
 In src/auth/auth.module.ts register the adapter in the local AuthModule's imports. AppModule imports this local module.
 
 In src/auth/auth.service.ts expose an injectable, fully typed AuthService. With the adapter's generic AuthService, specialize it once in the local feature:

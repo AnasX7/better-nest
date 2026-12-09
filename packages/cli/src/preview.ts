@@ -32,13 +32,15 @@ import {
   frozenInstall,
   lockfileFor,
 } from '../agent/package-manager.mjs'
+import { scaffoldFrontend } from './frontend-only'
 import { scaffoldFixed } from './fixed'
 import { httpOptions } from './http-adapters'
 
 const assets = path.resolve(__dirname, '../agent')
 const setupOptions = [
-  { value: 'standalone', label: 'Standalone Nest API' },
-  { value: 'fullstack', label: 'Full-stack Turborepo' },
+  { value: 'standalone', label: 'API only (NestJS)' },
+  { value: 'fullstack', label: 'API + frontend' },
+  { value: 'frontend-only', label: 'Frontend only' },
 ]
 const frontendOptions = [
   { value: 'next', label: 'Next.js App Router' },
@@ -60,6 +62,10 @@ const bearerField = {
 const adminField = {
   ...authPluginDefaults,
   message: 'Enable user administration?',
+}
+const organizationField = {
+  ...authPluginDefaults,
+  message: 'Enable organizations and memberships?',
 }
 const jwtField = {
   ...authPluginDefaults,
@@ -85,14 +91,6 @@ const postsField = {
   default: 'no',
   when: { db: 'postgres' },
   options: yesNoOptions,
-}
-const responsesField = {
-  message: 'REST response format',
-  default: 'native',
-  options: [
-    { value: 'native', label: 'Native Nest responses' },
-    { value: 'standard', label: 'Standardized success and error responses' },
-  ],
 }
 const ormOptions = [
   { value: 'drizzle', label: 'Drizzle' },
@@ -120,7 +118,6 @@ interface ToolChoice {
       url?: string
       instruction: string
       dockerInstruction?: string
-      responseInstruction?: string
     }
   >
 }
@@ -204,17 +201,31 @@ async function emptyTarget(target: string) {
   return !stat || (stat.isDirectory() && (await readdir(target)).length === 0)
 }
 
-function setupPaths(projectName: string) {
+function setupPaths(projectName: string, parent = process.cwd()) {
   return {
-    target: path.resolve(projectName),
-    local: path.resolve(projectName, '.better-nest'),
-    pending: path.resolve('.better-nest.setup.' + projectName),
-    legacy: path.resolve('.better-nest-' + projectName),
+    target: path.resolve(parent, projectName),
+    local: path.resolve(parent, projectName, '.better-nest'),
+    pending: path.resolve(parent, '.better-nest.setup.' + projectName),
+    legacy: path.resolve(parent, '.better-nest-' + projectName),
   }
 }
 
+// A split project has only repository-local handoffs, so either repository can move independently.
+async function pairedHandoffs(target: string) {
+  const names = [path.basename(target) + '-api', path.basename(target) + '-web']
+  const pending: string[] = []
+  for (const name of names) {
+    const manifest = path.join(target, name, '.better-nest/better-nest.json')
+    if (!(await statIfPresent(manifest))) continue
+    const saved = JSON.parse(await readFile(manifest, 'utf8'))
+    if (saved.paired === true && saved.projectName === name) pending.push(name)
+  }
+  return pending
+}
+
 async function hasUnfinishedSetup(projectName: string) {
-  const { local, pending, legacy } = setupPaths(projectName)
+  const { target, local, pending, legacy } = setupPaths(projectName)
+  if ((await pairedHandoffs(target)).length) return true
   if ((await statIfPresent(local)) || (await statIfPresent(pending)))
     return true
   // Finished legacy handoffs can contain personal notes. Leave them in place.
@@ -286,22 +297,33 @@ export async function preview(
   const projectNameDefault = 'my-nest-app'
   const questions = {
     setup: {
-      message: 'Project setup',
+      message: 'What do you want to build?',
       default: 'standalone',
       options: setupOptions,
+    },
+    layout: {
+      message: 'How should the API and frontend be organized?',
+      default: 'turborepo',
+      when: { setup: 'fullstack' },
+      options: [
+        { value: 'separate', label: 'Separate Git repositories' },
+        { value: 'turborepo', label: 'Turborepo monorepo' },
+      ],
     },
     frontend: {
       message: 'Web framework',
       default: 'next',
       options: frontendOptions,
-      when: { setup: 'fullstack' },
+      when: { setup: ['fullstack', 'frontend-only'] },
     },
     http: {
+      when: { setup: ['standalone', 'fullstack'] },
       message: 'HTTP adapter',
       default: stack.http as string,
       options: httpOptions,
     },
     db: {
+      when: { setup: ['standalone', 'fullstack'] },
       message: 'Database',
       default: stack.db as string,
       options: [
@@ -326,6 +348,9 @@ export async function preview(
     Object.entries(tooling).map(([key, choice]) => [
       key,
       {
+        ...(['docs', 'validation'].includes(key)
+          ? { when: { setup: ['standalone', 'fullstack'] } }
+          : {}),
         message: choice.message,
         default: choice.default,
         options: Object.entries(choice.options).map(([value, { label }]) => ({
@@ -338,7 +363,7 @@ export async function preview(
   const fields = { ...questions, ...toolFields }
   const cli = new Command(defaultMode === 'fixed' ? 'bn new' : 'bn preview')
     .description(
-      'Create a Nest API or full-stack Turborepo. Use bn skill install codex to install the Codex skill.',
+      'Create an API, a frontend, or both in separate repositories or a Turborepo. Use bn skill install codex to install the Codex skill.',
     )
     .addHelpText(
       'after',
@@ -379,11 +404,6 @@ export async function preview(
       ),
     )
   cli.addOption(
-    new Option('--responses <choice>', 'REST response format').choices(
-      responsesField.options.map((o) => o.value),
-    ),
-  )
-  cli.addOption(
     new Option(
       '--posts <choice>',
       postsField.message + ' (PostgreSQL)',
@@ -399,7 +419,12 @@ export async function preview(
       yesNoOptions.map((o) => o.value),
     ),
   )
-  const authPlugins = { bearer: bearerField, admin: adminField, jwt: jwtField }
+  const authPlugins = {
+    bearer: bearerField,
+    admin: adminField,
+    jwt: jwtField,
+    organization: organizationField,
+  }
   for (const [name, field] of Object.entries(authPlugins))
     cli.addOption(
       new Option(
@@ -429,7 +454,6 @@ export async function preview(
           projectName: { default: projectNameDefault },
           fields: {
             ...fields,
-            responses: responsesField,
             posts: postsField,
             docker: dockerField,
             ...(options.git ? { hooks: hooksField } : {}),
@@ -460,7 +484,9 @@ export async function preview(
     throw new Error('Use --yes for noninteractive generation.')
   let projectName: string = cli.args[0] ?? projectNameDefault
   let setup: string =
-    options.setup ?? (options.frontend ? 'fullstack' : fields.setup.default)
+    options.setup ??
+    (options.layout || options.frontend ? 'fullstack' : fields.setup.default)
+  let layout: string = options.layout ?? fields.layout.default
   let frontend: string = options.frontend ?? fields.frontend.default
   let http: string = options.http ?? fields.http.default
   let db: string = options.db ?? fields.db.default
@@ -471,13 +497,13 @@ export async function preview(
     selected[key] = options[key] ?? choice.default
   let crossSubdomainCookies: string =
     options.crossSubdomainCookies ?? cookieSharingField.default
+  let organization: string = options.organization ?? organizationField.default
   let jwt: string = options.jwt ?? jwtField.default
   let admin: string = options.admin ?? adminField.default
   let bearer: string = options.bearer ?? bearerField.default
   let hooks: string = options.hooks ?? hooksField.default
   let docker: string = options.docker ?? dockerField.default
   let posts: string = options.posts ?? postsField.default
-  let responses: string = options.responses ?? responsesField.default
   const detected = activeClient()
   let agent: Client =
     options.agent === 'manual'
@@ -536,35 +562,57 @@ export async function preview(
       )
 
     askedAgent = true
-    if (!options.yes && !options.setup && !options.frontend)
+    if (!options.yes && !options.setup && !options.frontend && !options.layout)
       setup = await askChoice(fields.setup, setup)
-    if (options.frontend && setup !== fields.frontend.when.setup)
-      throw new Error('--frontend requires the fullstack setup.')
-    if (
-      setup === fields.frontend.when.setup &&
-      !options.yes &&
-      !options.frontend
-    )
+    if (options.layout && setup !== 'fullstack')
+      throw new Error('--layout requires both apps (--setup fullstack).')
+    if (setup === 'fullstack' && !options.yes && !options.layout)
+      layout = await askChoice(fields.layout, layout)
+    if (options.frontend && setup === 'standalone')
+      throw new Error('--frontend requires a web setup.')
+    if (setup !== 'standalone' && !options.yes && !options.frontend)
       frontend = await askChoice(fields.frontend, frontend)
-    if (!options.yes && !options.http) http = await askChoice(fields.http, http)
-    if (!options.yes && !options.db) db = await askChoice(fields.db, db)
-    if (db === 'none') {
-      if (options.posts === 'yes') throw new Error('Posts require PostgreSQL.')
-      posts = 'no'
-      if (options.orm || options.auth === 'better-auth')
-        throw new Error('--orm and --auth better-auth require PostgreSQL.')
-      orm = 'none'
-      auth = 'none'
+    const webOnly = setup === 'frontend-only'
+    if (webOnly) {
+      for (const key of [
+        'http',
+        'db',
+        'orm',
+        'auth',
+        'posts',
+        'validation',
+        'docs',
+        ...Object.keys(authPlugins),
+        'crossSubdomainCookies',
+      ])
+        if (options[key] !== undefined)
+          throw new Error(
+            'Frontend-only setup does not accept the ' + key + ' option.',
+          )
     } else {
-      if (orm === 'none') {
-        orm = options.orm ?? fields.orm.default
-        auth = options.auth ?? fields.auth.default
+      if (!options.yes && !options.http)
+        http = await askChoice(fields.http, http)
+      if (!options.yes && !options.db) db = await askChoice(fields.db, db)
+      if (db === 'none') {
+        if (options.posts === 'yes')
+          throw new Error('Posts require PostgreSQL.')
+        posts = 'no'
+        if (options.orm || options.auth === 'better-auth')
+          throw new Error('--orm and --auth better-auth require PostgreSQL.')
+        orm = 'none'
+        auth = 'none'
+      } else {
+        if (orm === 'none') {
+          orm = options.orm ?? fields.orm.default
+          auth = options.auth ?? fields.auth.default
+        }
+        if (!options.yes && !options.orm) orm = await askChoice(fields.orm, orm)
+        if (!options.yes && !options.auth)
+          auth = await askChoice(fields.auth, auth)
       }
-      if (!options.yes && !options.orm) orm = await askChoice(fields.orm, orm)
-      if (!options.yes && !options.auth)
-        auth = await askChoice(fields.auth, auth)
     }
     for (const key of Object.keys(tooling)) {
+      if (webOnly && ['docs', 'validation'].includes(key)) continue
       if (!options.yes && !options[key])
         selected[key] = await askChoice(toolFields[key], selected[key])
     }
@@ -572,75 +620,96 @@ export async function preview(
       hooks = await askChoice(hooksField, hooks)
     if (!options.yes && !options.docker)
       docker = await askChoice(dockerField, docker)
-    if (!options.yes && !options.responses)
-      responses = await askChoice(responsesField, responses)
-    if (db === 'postgres' && !options.yes && !options.posts)
+    if (!webOnly && db === 'postgres' && !options.yes && !options.posts)
       posts = await askChoice(postsField, posts)
-    if (auth !== 'better-auth') {
-      if (options.bearer === 'yes')
-        throw new Error('Bearer tokens require Better Auth.')
-      if (options.admin === 'yes')
-        throw new Error('User administration requires Better Auth.')
-      bearer = 'no'
-      if (options.jwt === 'yes') throw new Error('JWTs require Better Auth.')
-      admin = 'no'
-      jwt = 'no'
-      if (options.crossSubdomainCookies === 'yes')
-        throw new Error('Cross-subdomain cookies require Better Auth.')
-      crossSubdomainCookies = 'no'
-    } else if (!options.yes) {
-      if (!options.bearer) bearer = await askChoice(bearerField, bearer)
-      if (!options.admin) admin = await askChoice(adminField, admin)
-      if (!options.jwt) jwt = await askChoice(jwtField, jwt)
-      if (!options.crossSubdomainCookies)
-        crossSubdomainCookies = await askChoice(
-          cookieSharingField,
-          crossSubdomainCookies,
-        )
+    if (!webOnly) {
+      if (auth !== 'better-auth') {
+        if (options.bearer === 'yes')
+          throw new Error('Bearer tokens require Better Auth.')
+        if (options.admin === 'yes')
+          throw new Error('User administration requires Better Auth.')
+        if (options.organization === 'yes')
+          throw new Error('Organizations require Better Auth.')
+        organization = 'no'
+        bearer = 'no'
+        if (options.jwt === 'yes') throw new Error('JWTs require Better Auth.')
+        admin = 'no'
+        jwt = 'no'
+        if (options.crossSubdomainCookies === 'yes')
+          throw new Error('Cross-subdomain cookies require Better Auth.')
+        crossSubdomainCookies = 'no'
+      } else if (!options.yes) {
+        if (!options.bearer) bearer = await askChoice(bearerField, bearer)
+        if (!options.admin) admin = await askChoice(adminField, admin)
+        if (!options.organization)
+          organization = await askChoice(organizationField, organization)
+        if (!options.jwt) jwt = await askChoice(jwtField, jwt)
+        if (!options.crossSubdomainCookies)
+          crossSubdomainCookies = await askChoice(
+            cookieSharingField,
+            crossSubdomainCookies,
+          )
+      }
     }
     servers = await projectServers(
-      auth,
-      setup === 'fullstack' && frontend === 'next',
+      webOnly ? 'none' : auth,
+      setup !== 'standalone' && frontend === 'next',
+      !webOnly,
     )
     const destination =
       agent === 'other' ? 'BUILD.md (manual setup)' : mcpFiles[agent]
     const serverNames = Object.keys(servers)
       .map((id) => id.replaceAll('_', ' '))
       .join(', ')
-    mcpSummary =
-      fixed && agent === 'other'
+    mcpSummary = !serverNames
+      ? 'No project MCP servers for this selection.'
+      : fixed && agent === 'other'
         ? 'No agent-specific MCP configuration.'
-        : `MCP servers: ${serverNames} → ${destination}.${db === 'postgres' ? ' ' + (orm === 'prisma' ? 'Prisma' : 'Drizzle Kit') + ' MCP is conditional on the installed CLI.' : ''}`
+        : `MCP servers: ${serverNames} → ${destination}.${!webOnly && db === 'postgres' ? ' ' + (orm === 'prisma' ? 'Prisma' : 'Drizzle Kit') + ' MCP is conditional on the installed CLI.' : ''}`
+    if (setup === 'fullstack' && layout === 'separate') {
+      const folders = [projectName + '-api', projectName + '-web']
+      mcpSummary += '\nIndependent repositories: ' + folders.join(' and ') + '.'
+      if (agent !== 'other')
+        mcpSummary +=
+          ' Each client configuration is scoped to its own repository.'
+    }
     if (options.yes) break
     note(
       [
         projectName,
         [
           setupOptions.find((o) => o.value === setup)!.label,
-          ...(setup === 'fullstack' ? [frontend] : []),
-          http,
-          stack.api === 'none' ? 'REST' : stack.api,
-          selected.validation,
-          db === 'none'
-            ? 'No database'
-            : db + ' + ' + ormOptions.find((o) => o.value === orm)!.label,
+          ...(setup === 'fullstack'
+            ? [fields.layout.options.find((o) => o.value === layout)!.label]
+            : []),
+          ...(setup !== 'standalone' ? [frontend] : []),
+          ...(webOnly
+            ? []
+            : [
+                http,
+                stack.api === 'none' ? 'REST' : stack.api,
+                selected.validation,
+                db === 'none'
+                  ? 'No database'
+                  : db + ' + ' + ormOptions.find((o) => o.value === orm)!.label,
+              ]),
           selected.pm,
           'oxlint + ' + selected.formatter,
-          'API docs: ' + selected.docs,
-          'Responses: ' + responses,
+          ...(webOnly ? [] : ['API docs: ' + selected.docs]),
           'Docker: ' + docker,
           ...(options.git ? ['Pre-commit checks: ' + hooks] : []),
-          ...(db === 'postgres' ? ['Shared Posts: ' + posts] : []),
-          ...(auth === 'better-auth'
+          ...(!webOnly && db === 'postgres' ? ['Shared Posts: ' + posts] : []),
+          ...(!webOnly && auth === 'better-auth'
             ? [
                 'Bearer tokens: ' + bearer,
                 'User administration: ' + admin,
                 'JWT/JWKS: ' + jwt,
+                'Organizations: ' + organization,
                 'Cross-subdomain cookies: ' + crossSubdomainCookies,
               ]
             : []),
         ].join(' · '),
-        `Auth: ${auth} · Agent: ${agent} · Git: ${options.git} · Install: ${options.install}`,
+        `${webOnly ? '' : 'Auth: ' + auth + ' · '}Agent: ${agent} · Git: ${options.git} · Install: ${options.install}`,
         mcpSummary,
       ].join('\n'),
       'Review your choices',
@@ -648,10 +717,9 @@ export async function preview(
     const actions = [{ value: 'build', label: 'Build project' }]
     if (
       !cli.args[0] ||
-      (!options.setup && !options.frontend) ||
+      (!options.setup && !options.frontend && !options.layout) ||
       !options.http ||
       !options.db ||
-      !options.responses ||
       !options.docker ||
       (options.git && !options.hooks) ||
       (db === 'postgres' && !options.posts) ||
@@ -671,283 +739,388 @@ export async function preview(
     if (action === 'cancel') return
   }
 
-  const fullstack = setup === 'fullstack'
-  if (fixed) {
-    return scaffoldFixed(path.resolve(projectName), {
-      projectName,
-      fullstack,
-      frontend,
-      responses,
-      posts: posts === 'yes',
-      bearer: bearer === 'yes',
-      admin: admin === 'yes',
-      jwt: jwt === 'yes',
-      crossSubdomainCookies: crossSubdomainCookies === 'yes',
-      docker: docker === 'yes',
-      hooks: hooks === 'yes',
-      http,
-      orm,
-      auth,
-      agent,
-      servers,
-      pm: selected.pm,
-      formatter: selected.formatter,
-      validation: selected.validation,
-      docs: selected.docs,
-      git: options.git,
-      install: options.install,
-    })
-  }
+  const paired = setup === 'fullstack' && layout === 'separate'
+  const fullstack = setup === 'fullstack' && !paired
   const handoffOnly = Boolean(
     options.handoff || detected === agent || agent !== 'codex',
   )
-  const config = {
-    agent,
-    handoffOnly,
-    mcpServers: servers,
-    recipeVersion: 32,
-    fullVerify: Boolean(options.fullVerify || fullstack),
-    setupId: randomUUID(),
-    projectName,
-    ...stack,
-    ...selected,
-    db,
-    orm,
-    lint: 'oxlint',
-    responses,
-    posts,
-    bearer,
-    admin,
-    jwt,
-    crossSubdomainCookies,
-    docker,
-    hooks,
-    addons: [
-      ...(selected.docs === 'none' ? [] : [selected.docs]),
-      ...(responses === 'standard' ? ['standard-responses'] : []),
-      ...(posts === 'yes' ? ['posts'] : []),
-      ...(bearer === 'yes' ? ['bearer'] : []),
-      ...(admin === 'yes' ? ['admin'] : []),
-      ...(jwt === 'yes' ? ['jwt'] : []),
-      ...(crossSubdomainCookies === 'yes' ? ['cross-subdomain-cookies'] : []),
-      ...(docker === 'yes' ? ['docker'] : []),
-      ...(hooks === 'yes' ? ['hooks'] : []),
-    ],
-    ...(fullstack ? { arch: 'monorepo', frontend } : {}),
-    http,
-    auth,
-    git: options.git,
+  const launchSettings = {
+    auth: setup === 'frontend-only' ? 'none' : auth,
     install: options.install,
+    recipeVersion: 34,
+    arch: setup,
   }
-  const { target, local: handoff, pending } = setupPaths(projectName)
-  const recipes = [
-    'build',
-    'api-defaults',
-    http,
-    db === 'none' ? 'no-database' : db + '-' + orm,
-  ]
-  if (posts === 'yes')
-    recipes.push('posts', 'posts-' + orm, 'posts-' + selected.validation)
-  if (responses === 'standard') recipes.push('standard-responses')
-  if (selected.docs !== 'none') recipes.push('openapi')
-  if (fullstack) recipes.unshift('fullstack', frontend)
-  if (auth === 'better-auth') {
-    recipes.push('better-auth', 'better-auth-' + orm)
-    if (bearer === 'yes') recipes.push('better-auth-bearer')
-    if (admin === 'yes') recipes.push('better-auth-admin')
-    if (jwt === 'yes') recipes.push('better-auth-jwt')
-    if (crossSubdomainCookies === 'yes')
-      recipes.push('better-auth-cross-subdomain-cookies')
-    if (http === 'node') recipes.push('better-auth-node')
-    if (fullstack) {
-      recipes.push('better-auth-client', frontend + '-auth')
-      if (admin === 'yes') recipes.push('better-auth-admin-client')
-      if (jwt === 'yes') recipes.push('better-auth-jwt-client')
+  const target = path.resolve(projectName)
+  async function createWeb(directory: string, name: string) {
+    const features = paired
+      ? {
+          sessions: auth === 'better-auth',
+          bearer: bearer === 'yes',
+          admin: admin === 'yes',
+          jwt: jwt === 'yes',
+          organization: organization === 'yes',
+          posts: posts === 'yes',
+          openapi: selected.docs !== 'none',
+        }
+      : undefined
+    const config = {
+      arch: 'frontend-only',
+      recipeVersion: 34,
+      setupId: randomUUID(),
+      projectName: name,
+      frontend,
+      pm: selected.pm,
+      formatter: selected.formatter,
+      agent,
+      mcpServers: await projectServers(
+        paired ? auth : 'none',
+        frontend === 'next',
+        false,
+      ),
+      hooks,
+      docker,
+      git: options.git,
+      install: options.install,
+      fullVerify: Boolean(options.fullVerify),
+      handoffOnly,
+      ...(paired ? { paired: true, features } : {}),
+    }
+    await scaffoldFrontend(directory, config, fixed, features)
+  }
+  if (setup === 'frontend-only') {
+    await createWeb(target, projectName)
+  } else if (paired) {
+    const stage = await mkdtemp(target + '.setup-')
+    const api = projectName + '-api'
+    const web = projectName + '-web'
+    try {
+      await createWeb(path.join(stage, web), web)
+      await createApi(stage, api, await projectServers(auth, false))
+      await rename(stage, target)
+    } finally {
+      await rm(stage, { recursive: true, force: true })
+    }
+    console.log(
+      'Created separate projects at ' +
+        path.join(target, api) +
+        ' and ' +
+        path.join(target, web) +
+        '.',
+    )
+    if (!fixed)
+      return continueBuild(
+        target,
+        path.join(target, api, '.better-nest'),
+        !handoffOnly,
+        launchSettings,
+        false,
+        path.join(target, web, '.better-nest'),
+      )
+    return
+  } else await createApi(process.cwd(), projectName, servers)
+  if (!fixed)
+    return continueBuild(
+      target,
+      path.join(target, '.better-nest'),
+      !handoffOnly,
+      launchSettings,
+    )
+
+  async function createApi(
+    parent: string,
+    projectName: string,
+    servers: Servers,
+  ) {
+    if (fixed) {
+      return scaffoldFixed(path.join(parent, projectName), {
+        paired,
+        projectName,
+        fullstack,
+        frontend,
+        posts: posts === 'yes',
+        bearer: bearer === 'yes',
+        admin: admin === 'yes',
+        organization: organization === 'yes',
+        jwt: jwt === 'yes',
+        crossSubdomainCookies: crossSubdomainCookies === 'yes',
+        docker: docker === 'yes',
+        hooks: hooks === 'yes',
+        http,
+        orm,
+        auth,
+        agent,
+        servers,
+        pm: selected.pm,
+        formatter: selected.formatter,
+        validation: selected.validation,
+        docs: selected.docs,
+        git: options.git,
+        install: options.install,
+      })
+    }
+    const config = {
+      agent,
+      handoffOnly,
+      mcpServers: servers,
+      recipeVersion: 35,
+      ...(paired ? { paired: true, layout } : {}),
+      fullVerify: Boolean(options.fullVerify || fullstack),
+      setupId: randomUUID(),
+      projectName,
+      ...stack,
+      ...selected,
+      db,
+      orm,
+      lint: 'oxlint',
+      responses: 'native',
+      posts,
+      bearer,
+      admin,
+      jwt,
+      organization,
+      crossSubdomainCookies,
+      docker,
+      hooks,
+      addons: [
+        ...(selected.docs === 'none' ? [] : [selected.docs]),
+        ...(posts === 'yes' ? ['posts'] : []),
+        ...(bearer === 'yes' ? ['bearer'] : []),
+        ...(admin === 'yes' ? ['admin'] : []),
+        ...(jwt === 'yes' ? ['jwt'] : []),
+        ...(organization === 'yes' ? ['organization'] : []),
+        ...(crossSubdomainCookies === 'yes' ? ['cross-subdomain-cookies'] : []),
+        ...(docker === 'yes' ? ['docker'] : []),
+        ...(hooks === 'yes' ? ['hooks'] : []),
+      ],
+      ...(fullstack ? { arch: 'monorepo', frontend, layout } : {}),
+      http,
+      auth,
+      git: options.git,
+      install: options.install,
+    }
+    const { target, pending } = setupPaths(projectName, parent)
+    const recipes = [
+      'build',
+      'api-defaults',
+      http,
+      db === 'none' ? 'no-database' : db + '-' + orm,
+    ]
+    if (posts === 'yes')
+      recipes.push('posts', 'posts-' + orm, 'posts-' + selected.validation)
+    if (selected.docs !== 'none') {
+      recipes.push('openapi')
+      if (auth === 'better-auth') recipes.push('better-auth-' + selected.docs)
+    }
+    if (fullstack) recipes.unshift('fullstack', frontend)
+    if (auth === 'better-auth') {
+      recipes.push('better-auth', 'better-auth-' + orm)
+      if (bearer === 'yes') recipes.push('better-auth-bearer')
+      if (admin === 'yes') recipes.push('better-auth-admin')
+      if (organization === 'yes') recipes.push('better-auth-organization')
+      if (jwt === 'yes') recipes.push('better-auth-jwt')
+      if (crossSubdomainCookies === 'yes')
+        recipes.push('better-auth-cross-subdomain-cookies')
+      if (http === 'node') recipes.push('better-auth-node')
+      if (fullstack) {
+        recipes.push('better-auth-client', frontend + '-auth')
+        if (admin === 'yes') recipes.push('better-auth-admin-client')
+        if (jwt === 'yes') recipes.push('better-auth-jwt-client')
+      }
+    }
+    if (hooks === 'yes') recipes.push('hooks')
+    if (docker === 'yes') {
+      recipes.push('docker')
+      if (db === 'postgres') recipes.push('docker-postgres')
+      if (fullstack) recipes.push('docker-workspace')
+    }
+    const instructions = await Promise.all(
+      recipes.map((id) =>
+        readFile(path.join(assets, 'recipes', id + '.md'), 'utf8'),
+      ),
+    )
+    const sources: Record<string, Record<string, string>> = JSON.parse(
+      await readFile(path.join(assets, 'sources.json'), 'utf8'),
+    )
+    const references = recipes.flatMap((id) =>
+      Object.entries(sources[id]).map(([label, url]) => `- ${label}: ${url}`),
+    )
+    const guide = [
+      '# Better Nest build plan',
+      'Project directory relative to this guide: ..',
+      'Read the confirmed settings in better-nest.json beside this BUILD.md. The official starters are already in the project directory.',
+      `Agent: ${agent}. ${paired ? 'Configure the following API tools in this repository.' : mcpSummary}`,
+      ...Object.entries(servers).map(
+        ([id, server]) =>
+          `- ${id}: ${'url' in server ? server.url : [server.command, ...server.args].join(' ')}`,
+      ),
+      ...(agent === 'other'
+        ? [
+            'Use these connection details with your client. Keep client configuration manual.',
+          ]
+        : []),
+      '## Build order',
+      '1. Resolve the latest compatible stable releases for the selected stack. Check their engines and peers. Reuse matching release-specific guidance below. For an unfamiliar integration, an agent with delegation support may ask one read-only subagent to check the maintainer docs while the primary agent implements independent files.',
+      '2. The primary agent owns all edits. Group dependency changes into one development install at the root (lockfile only for --no-install), initialize the local environment and implement the selected recipes.',
+      '3. Keep the unit and e2e tests in the project. Run the final verifier once and fix any failures it reports.',
+      !options.install
+        ? 'Runtime checks are deferred by --no-install.'
+        : config.fullVerify
+          ? 'Full verification uses a clean install and exercises the generated tests, production HTTP behavior and any selected database outage checks.'
+          : 'Focused verification reuses installed dependencies, builds the API and exercises the selected HTTP behavior. Finish after that smoke test passes.',
+      ...instructions.map((text) =>
+        text.replaceAll('{{apiPort}}', fullstack || paired ? '3001' : '3000'),
+      ),
+      ...(paired && docker === 'yes'
+        ? [
+            'Name the default Compose network ' +
+              projectName.replace(/-api$/, '') +
+              '-apps. The separate web Compose project joins that existing network and resolves the api service by name.',
+          ]
+        : []),
+      ...(paired
+        ? [
+            'This API has its own repository and a separately deployed web client. Default PORT to 3001 in env.validation.ts, .env.example and the README. Keep BETTER_AUTH_URL at the public web origin (http://localhost:3000) when auth is enabled. Publish the API on port 3001 if Docker is enabled. Keep client files, workspace dependencies and Turbo out of this repository.',
+          ]
+        : []),
+      ...(hooks === 'no'
+        ? [
+            'Pre-commit checks are disabled. Omit Husky, lint-staged and their install hooks.',
+          ]
+        : []),
+      ...(docker === 'yes'
+        ? [
+            `Use the root ${lockfileFor(selected.pm)} and \`${frozenInstall(selected.pm)}\` inside the build.`,
+            'Compose services: ' +
+              [
+                'api',
+                ...(fullstack ? ['web'] : []),
+                ...(db === 'postgres' ? ['db', 'migrate'] : []),
+              ].join(', ') +
+              '.',
+            ...(db === 'postgres'
+              ? [
+                  `Run \`${apiScript(selected.pm, fullstack, 'db:migrate')}\` from the project root in the migration target.`,
+                ]
+              : []),
+            ...(orm === 'prisma'
+              ? [
+                  'Generate the Prisma client on the target platform before compiling the API. If the CLI validates env during generation, scope syntactically valid disposable values to that build command. Supply deployment credentials at runtime.',
+                ]
+              : []),
+            ...(fullstack
+              ? [
+                  frontend === 'next'
+                    ? 'Keep next start and its required .next, public and production dependency files. Supply API_ORIGIN=http://api:3001 at build time for Next rewrites and at runtime.'
+                    : 'Copy the production Nitro .output directory and launch node .output/server/index.mjs. Supply API_ORIGIN=http://api:3001 to the web service at runtime.',
+                ]
+              : []),
+            'Use `docker compose --env-file ' +
+              (fullstack ? 'apps/api/.env' : '.env') +
+              '` for the Compose quickstart after `' +
+              apiScript(selected.pm, fullstack, 'env:init') +
+              '`.',
+          ]
+        : [
+            'Application Docker setup is disabled. Omit Dockerfiles, Compose files and .dockerignore.',
+          ]),
+      ...(posts === 'no'
+        ? [
+            'The sample Posts feature is disabled. Omit its routes, DTOs, database model and migrations.',
+          ]
+        : []),
+      '## Confirmed tooling and add-ons',
+      'Run package scripts and installs with the confirmed package manager. Make lint run Oxlint. Run the selected formatter from the project root after all generation, including documentation and configuration. Keep workspace scripts and staged formatting consistent with the root exclusions. The final verifier runs format:check and lint before the production build.',
+      ...Object.entries(tooling).map(([key, choice]) => {
+        const { label, url, instruction, dockerInstruction } =
+          choice.options[selected[key]]
+        return (
+          [
+            instruction,
+            ...(docker === 'yes' && dockerInstruction
+              ? [dockerInstruction]
+              : []),
+          ].join(' ') + (url ? ' [' + label + '](' + url + ')' : '')
+        )
+      }),
+      '[Oxlint documentation](https://oxc.rs/docs/guide/usage/linter.html)',
+      ...(auth === 'none'
+        ? [
+            'Authentication is disabled. Omit the auth feature, its packages, schema, exports, environment settings and /api/me route.',
+          ]
+        : []),
+      '## Framework documentation and integration maintainers',
+      references.join('\n'),
+      'As the final setup step, run `node .better-nest/verify.mjs --finish` from the project root. This runs the one-time checks and removes the temporary .better-nest folder on success. With --no-install it checks the selected lockfile and reports runtime checks pending. Keep permanent instructions in the project README.',
+    ].join('\n\n')
+
+    const preparing = await mkdtemp(pending + '.prepare-')
+    let published = false
+    try {
+      await writeFile(path.join(preparing, '.gitignore'), '*\n')
+      await writeFile(
+        path.join(preparing, 'better-nest.json'),
+        JSON.stringify(config, null, 2) + '\n',
+      )
+      const require = createRequire(path.join(assets, 'verify.mjs'))
+      await copyFile(
+        require.resolve('smol-toml'),
+        path.join(preparing, 'toml.cjs'),
+      )
+      await copyFile(
+        path.join(assets, 'verify.mjs'),
+        path.join(preparing, 'verify.mjs'),
+      )
+      await copyFile(
+        path.join(assets, 'standalone.json'),
+        path.join(preparing, 'standalone.json'),
+      )
+      await copyFile(
+        path.join(assets, 'check-layout.mjs'),
+        path.join(preparing, 'check-layout.mjs'),
+      )
+      await copyFile(
+        path.join(assets, 'check-workspace.mjs'),
+        path.join(preparing, 'check-workspace.mjs'),
+      )
+      await copyFile(
+        path.join(assets, 'package-manager.mjs'),
+        path.join(preparing, 'package-manager.mjs'),
+      )
+      await copyFile(
+        path.join(assets, 'tooling.json'),
+        path.join(preparing, 'tooling.json'),
+      )
+      if (fullstack)
+        await copyFile(
+          path.join(assets, 'check-web.mjs'),
+          path.join(preparing, 'check-web.mjs'),
+        )
+      await writeFile(path.join(preparing, 'BUILD.md'), guide)
+      await withScaffoldOwner(async (stageName) => {
+        await mkdir(path.join(preparing, stageName))
+        await rename(preparing, pending).catch(async (error) => {
+          if (await statIfPresent(pending))
+            throw new Error(
+              `Setup already exists for ${projectName}. Run bn resume ${projectName} to continue.`,
+            )
+          throw error
+        })
+        published = true
+        const staging = path.join(pending, stageName)
+        const version = await scaffoldNest(staging, target, config)
+        await rm(pending, { recursive: true, force: true })
+        console.log(
+          `Scaffolded ${projectName} with @nestjs/cli@${version}.\nAgent: ${agent} · ${mcpSummary}`,
+        )
+      })
+    } catch (error) {
+      await rm(published ? pending : preparing, {
+        recursive: true,
+        force: true,
+      })
+      throw error
     }
   }
-  if (hooks === 'yes') recipes.push('hooks')
-  if (docker === 'yes') {
-    recipes.push('docker')
-    if (db === 'postgres') recipes.push('docker-postgres')
-    if (fullstack) recipes.push('docker-workspace')
-  }
-  const instructions = await Promise.all(
-    recipes.map((id) =>
-      readFile(path.join(assets, 'recipes', id + '.md'), 'utf8'),
-    ),
-  )
-  const sources: Record<string, Record<string, string>> = JSON.parse(
-    await readFile(path.join(assets, 'sources.json'), 'utf8'),
-  )
-  const references = recipes.flatMap((id) =>
-    Object.entries(sources[id]).map(([label, url]) => `- ${label}: ${url}`),
-  )
-  const guide = [
-    '# Better Nest build plan',
-    'Project directory relative to this guide: ..',
-    'Read the confirmed settings in better-nest.json beside this BUILD.md. The official starters are already in the project directory.',
-    `Agent: ${agent}. ${mcpSummary}`,
-    ...Object.entries(servers).map(
-      ([id, server]) =>
-        `- ${id}: ${'url' in server ? server.url : [server.command, ...server.args].join(' ')}`,
-    ),
-    ...(agent === 'other'
-      ? [
-          'Use these connection details with your client. Keep client configuration manual.',
-        ]
-      : []),
-    '## Build order',
-    '1. Resolve the latest compatible stable releases for the selected stack. Check their engines and peers. Reuse matching release-specific guidance below. For an unfamiliar integration, an agent with delegation support may ask one read-only subagent to check the maintainer docs while the primary agent implements independent files.',
-    '2. The primary agent owns all edits. Group dependency changes into one development install at the root (lockfile only for --no-install), initialize the local environment and implement the selected recipes.',
-    '3. Keep the unit and e2e tests in the project. Run the final verifier once and fix any failures it reports.',
-    !options.install
-      ? 'Runtime checks are deferred by --no-install.'
-      : config.fullVerify
-        ? 'Full verification uses a clean install and exercises the generated tests, production HTTP behavior and any selected database outage checks.'
-        : 'Focused verification reuses installed dependencies, builds the API and exercises the selected HTTP behavior. Finish after that smoke test passes.',
-    ...instructions,
-    ...(hooks === 'no'
-      ? [
-          'Pre-commit checks are disabled. Omit Husky, lint-staged and their install hooks.',
-        ]
-      : []),
-    ...(docker === 'yes'
-      ? [
-          `Use the root ${lockfileFor(selected.pm)} and \`${frozenInstall(selected.pm)}\` inside the build.`,
-          'Compose services: ' +
-            [
-              'api',
-              ...(fullstack ? ['web'] : []),
-              ...(db === 'postgres' ? ['db', 'migrate'] : []),
-            ].join(', ') +
-            '.',
-          ...(db === 'postgres'
-            ? [
-                `Run \`${apiScript(selected.pm, fullstack, 'db:migrate')}\` from the project root in the migration target.`,
-              ]
-            : []),
-          ...(orm === 'prisma'
-            ? [
-                'Generate the Prisma client on the target platform before compiling the API. If the CLI validates env during generation, scope syntactically valid disposable values to that build command. Supply deployment credentials at runtime.',
-              ]
-            : []),
-          ...(fullstack
-            ? [
-                frontend === 'next'
-                  ? 'Keep next start and its required .next, public and production dependency files. Supply API_ORIGIN=http://api:3001 at build time for Next rewrites and at runtime.'
-                  : 'Copy the production Nitro .output directory and launch node .output/server/index.mjs. Supply API_ORIGIN=http://api:3001 to the web service at runtime.',
-              ]
-            : []),
-          'Use `docker compose --env-file ' +
-            (fullstack ? 'apps/api/.env' : '.env') +
-            '` for the Compose quickstart after `' +
-            apiScript(selected.pm, fullstack, 'env:init') +
-            '`.',
-        ]
-      : [
-          'Application Docker setup is disabled. Omit Dockerfiles, Compose files and .dockerignore.',
-        ]),
-    ...(posts === 'no'
-      ? [
-          'The sample Posts feature is disabled. Omit its routes, DTOs, database model and migrations.',
-        ]
-      : []),
-    '## Confirmed tooling and add-ons',
-    'Run package scripts and installs with the confirmed package manager. Make lint run Oxlint. Run the selected formatter from the project root after all generation, including documentation and configuration. Keep workspace scripts and staged formatting consistent with the root exclusions. The final verifier runs format:check and lint before the production build.',
-    ...Object.entries(tooling).map(([key, choice]) => {
-      const {
-        label,
-        url,
-        instruction,
-        dockerInstruction,
-        responseInstruction,
-      } = choice.options[selected[key]]
-      return (
-        [
-          instruction,
-          ...(docker === 'yes' && dockerInstruction ? [dockerInstruction] : []),
-          ...(responses === 'standard' && responseInstruction
-            ? [responseInstruction]
-            : []),
-        ].join(' ') + (url ? ' [' + label + '](' + url + ')' : '')
-      )
-    }),
-    '[Oxlint documentation](https://oxc.rs/docs/guide/usage/linter.html)',
-    ...(auth === 'none'
-      ? [
-          'Authentication is disabled. Omit the auth feature, its packages, schema, exports, environment settings and /api/me route.',
-        ]
-      : []),
-    '## Framework documentation and integration maintainers',
-    references.join('\n'),
-    'As the final setup step, run `node .better-nest/verify.mjs --finish` from the project root. This runs the one-time checks and removes the temporary .better-nest folder on success. With --no-install it checks the selected lockfile and reports runtime checks pending. Keep permanent instructions in the project README.',
-  ].join('\n\n')
-
-  const preparing = await mkdtemp(pending + '.prepare-')
-  let published = false
-  try {
-    await writeFile(path.join(preparing, '.gitignore'), '*\n')
-    await writeFile(
-      path.join(preparing, 'better-nest.json'),
-      JSON.stringify(config, null, 2) + '\n',
-    )
-    const require = createRequire(path.join(assets, 'verify.mjs'))
-    await copyFile(
-      require.resolve('smol-toml'),
-      path.join(preparing, 'toml.cjs'),
-    )
-    await copyFile(
-      path.join(assets, 'verify.mjs'),
-      path.join(preparing, 'verify.mjs'),
-    )
-    await copyFile(
-      path.join(assets, 'standalone.json'),
-      path.join(preparing, 'standalone.json'),
-    )
-    await copyFile(
-      path.join(assets, 'check-layout.mjs'),
-      path.join(preparing, 'check-layout.mjs'),
-    )
-    await copyFile(
-      path.join(assets, 'check-workspace.mjs'),
-      path.join(preparing, 'check-workspace.mjs'),
-    )
-    await copyFile(
-      path.join(assets, 'package-manager.mjs'),
-      path.join(preparing, 'package-manager.mjs'),
-    )
-    await copyFile(
-      path.join(assets, 'tooling.json'),
-      path.join(preparing, 'tooling.json'),
-    )
-    if (fullstack)
-      await copyFile(
-        path.join(assets, 'check-web.mjs'),
-        path.join(preparing, 'check-web.mjs'),
-      )
-    await writeFile(path.join(preparing, 'BUILD.md'), guide)
-    await withScaffoldOwner(async (stageName) => {
-      await mkdir(path.join(preparing, stageName))
-      await rename(preparing, pending).catch(async (error) => {
-        if (await statIfPresent(pending))
-          throw new Error(
-            `Setup already exists for ${projectName}. Run bn resume ${projectName} to continue.`,
-          )
-        throw error
-      })
-      published = true
-      const staging = path.join(pending, stageName)
-      const version = await scaffoldNest(staging, target, config)
-      await rm(pending, { recursive: true, force: true })
-      console.log(
-        `Scaffolded ${projectName} with @nestjs/cli@${version}.\nAgent: ${agent} · ${mcpSummary}`,
-      )
-    })
-  } catch (error) {
-    await rm(published ? pending : preparing, { recursive: true, force: true })
-    throw error
-  }
-  return continueBuild(target, handoff, !handoffOnly, config)
 }
 
 export async function resume(args: string[]) {
@@ -960,7 +1133,38 @@ export async function resume(args: string[]) {
   const [projectName] = cli.args
   const nameError = validateName(projectName)
   if (nameError) throw new Error(nameError)
-  const { target, local, pending, legacy } = setupPaths(projectName)
+  const parent = path.resolve(projectName)
+  const pairs = await pairedHandoffs(parent)
+  if (pairs.length) {
+    const builds = await Promise.all(
+      pairs.map((name) => loadResume(name, cli.opts(), parent)),
+    )
+    const [first, second] = builds
+    return continueBuild(
+      second ? parent : first.target,
+      first.handoff,
+      first.launch,
+      first.saved,
+      true,
+      second?.handoff,
+    )
+  }
+  const build = await loadResume(projectName, cli.opts(), process.cwd())
+  return continueBuild(
+    build.target,
+    build.handoff,
+    build.launch,
+    build.saved,
+    true,
+  )
+}
+
+async function loadResume(
+  projectName: string,
+  options: { agent?: string; handoff?: boolean },
+  parent: string,
+) {
+  const { target, local, pending, legacy } = setupPaths(projectName, parent)
   let handoff = (await statIfPresent(local))
     ? local
     : (await statIfPresent(pending))
@@ -982,7 +1186,22 @@ export async function resume(args: string[]) {
     (await statIfPresent(pkgFile)) &&
     JSON.parse(await readFile(pkgFile, 'utf8'))
   const tooling = await toolingChoices()
-  if (
+  if (saved.arch === 'frontend-only') {
+    if (
+      handoff !== local ||
+      ![33, 34].includes(saved.recipeVersion) ||
+      saved.projectName !== projectName ||
+      !frontendOptions.some((o) => o.value === saved.frontend) ||
+      !agentOptions.some((o) => o.value === saved.agent) ||
+      !Object.hasOwn(tooling.pm.options, saved.pm) ||
+      !Object.hasOwn(tooling.formatter.options, saved.formatter) ||
+      pkg?.name !== projectName ||
+      pkg.betterNest !== 'agent-first'
+    )
+      throw new Error(
+        'The project does not match its saved Better Nest handoff.',
+      )
+  } else if (
     (saved.recipeVersion >= 14 &&
       (Object.entries(tooling).some(
         ([key, choice]) => !Object.hasOwn(choice.options, saved[key]),
@@ -1003,6 +1222,9 @@ export async function resume(args: string[]) {
             ? ['admin']
             : []),
           ...(saved.recipeVersion >= 28 && saved.jwt === 'yes' ? ['jwt'] : []),
+          ...(saved.recipeVersion >= 33 && saved.organization === 'yes'
+            ? ['organization']
+            : []),
           ...(saved.recipeVersion >= 29 && saved.crossSubdomainCookies === 'yes'
             ? ['cross-subdomain-cookies']
             : []),
@@ -1020,6 +1242,11 @@ export async function resume(args: string[]) {
           saved.db === 'none' &&
           saved.orm === 'none' &&
           saved.auth === 'none')) ||
+    (saved.recipeVersion >= 33 &&
+      !(
+        saved.organization === 'no' ||
+        (saved.organization === 'yes' && saved.auth === 'better-auth')
+      )) ||
     (saved.recipeVersion >= 31 &&
       !(
         saved.hooks === 'no' ||
@@ -1052,12 +1279,12 @@ export async function resume(args: string[]) {
         (saved.posts === 'yes' && saved.db === 'postgres')
       )) ||
     (saved.recipeVersion >= 24 &&
-      !responsesField.options.some((o) => o.value === saved.responses)) ||
+      !['native', 'standard'].includes(saved.responses)) ||
     (saved.recipeVersion >= 19 && typeof saved.fullVerify !== 'boolean') ||
     saved.projectName !== projectName ||
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+      22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
     ].includes(saved.recipeVersion) ||
     (saved.recipeVersion >= 10 &&
       (saved.arch === 'monorepo'
@@ -1077,7 +1304,6 @@ export async function resume(args: string[]) {
   ) {
     throw new Error('The project does not match its saved Better Nest handoff.')
   }
-  const options = cli.opts()
   if (
     saved.agent &&
     options.agent &&
@@ -1101,7 +1327,7 @@ export async function resume(args: string[]) {
       handoff = local
     }
   }
-  return continueBuild(target, handoff, launch, saved, true)
+  return { target, handoff, launch, saved }
 }
 
 async function continueBuild(
@@ -1110,14 +1336,28 @@ async function continueBuild(
   launchCodex: boolean,
   {
     auth,
+    arch,
     install,
     recipeVersion,
     pm = 'npm',
-  }: { auth: string; install: boolean; recipeVersion: number; pm?: string },
+  }: {
+    auth: string
+    arch?: string
+    install: boolean
+    recipeVersion: number
+    pm?: string
+  },
   resuming = false,
+  webHandoff?: string,
 ) {
   const prompt = [
-    `Read ${JSON.stringify(path.join(handoff, 'BUILD.md'))} and carry out the confirmed Better Nest build in this directory.`,
+    webHandoff
+      ? 'Complete both confirmed builds in their own repositories. Read ' +
+        [handoff, webHandoff]
+          .map((dir) => JSON.stringify(path.join(dir, 'BUILD.md')))
+          .join(' and ') +
+        '. Run each verifier from its repository. Test the frontend proxy against the API before finishing.'
+      : `Read ${JSON.stringify(path.join(handoff, 'BUILD.md'))} and carry out the confirmed Better Nest build in this directory.`,
     ...(resuming
       ? [
           'Resume in place. Inspect the existing files, dependencies and lockfile to identify unfinished steps. Preserve local edits and the existing .env, including its credentials. Do not scaffold again.',
@@ -1127,7 +1367,10 @@ async function continueBuild(
   console.log(`Project: ${target}\nAgent instructions: ${prompt}`)
   if (launchCodex) {
     const launchArgs: string[] = []
-    const servers = await documentationServers(auth, recipeVersion >= 4)
+    const servers = await documentationServers(
+      auth,
+      recipeVersion >= 4 && arch !== 'frontend-only',
+    )
     for (const [id, { url }] of Object.entries(servers))
       launchArgs.push('-c', 'mcp_servers.' + id + '.url=' + JSON.stringify(url))
     const interactive = Boolean(process.stdin.isTTY && process.stdout.isTTY)
@@ -1142,7 +1385,12 @@ async function continueBuild(
       )
     if (recipeVersion >= 15) {
       // A manual or launched agent may already have completed the final step.
-      if (await statIfPresent(handoff)) runVerifier(target, true)
+      for (const dir of webHandoff ? [handoff, webHandoff] : [handoff]) {
+        if (await statIfPresent(dir)) {
+          runVerifier(webHandoff ? path.dirname(dir) : target, true)
+          if (process.exitCode) return
+        }
+      }
       return
     }
     if (install) return runVerifier(target)

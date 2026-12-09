@@ -1,10 +1,13 @@
 import { Module } from "@nestjs/common";
 import { AuthModule as BetterAuthModule } from "@thallesp/nestjs-better-auth";
 import { ConfigService } from "@nestjs/config";
+{{#unless prisma}}
+import { getDrizzleToken } from '@nestjs/drizzle'
+{{/unless}}
 
 import type { Env } from "../config/env.validation.js";
 import { DatabaseModule } from "../database/database.module.js";
-import { {{provider}} } from "../database/{{providerFile}}.js";
+import {{#unless prisma}}type {{/unless}}{ {{provider}} } from "../database/{{providerFile}}.js";
 import { AuthService } from "./auth.service.js";
 import { createAuth } from "./auth.js";
 
@@ -14,10 +17,10 @@ import { createAuth } from "./auth.js";
   imports: [
     BetterAuthModule.forRootAsync({
       imports: [DatabaseModule],
-      inject: [{{provider}}, ConfigService],
+      inject: [{{#if prisma}}{{provider}}{{else}}getDrizzleToken(){{/if}}, ConfigService],
       useFactory: (database: {{provider}}, config: ConfigService<{ env: Env }, true>) => {
         const env = config.get("env", { infer: true });
-        return { auth: createAuth(database{{#unless prisma}}.db{{/unless}}, env) };
+        return { auth: createAuth(database, env) };
       },
     }),
   ],

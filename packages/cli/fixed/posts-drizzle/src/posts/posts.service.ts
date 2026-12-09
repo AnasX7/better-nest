@@ -1,26 +1,27 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common'
+import { Injectable, NotFoundException } from '@nestjs/common'
+import { InjectDrizzle } from '@nestjs/drizzle'
 import { eq } from 'drizzle-orm'
 
 import type { CreatePostDto } from './dto/create-post.dto.js'
 import type { UpdatePostDto } from './dto/update-post.dto.js'
-import { Database } from '../database/database.js'
+import type { Database } from '../database/database.js'
 import { posts } from '../database/schema/index.js'
 
 @Injectable()
 export class PostsService {
-  constructor(@Inject(Database) private readonly database: Database) {}
+  constructor(@InjectDrizzle() private readonly database: Database) {}
 
   async create(dto: CreatePostDto) {
-    const [post] = await this.database.db.insert(posts).values(dto).returning()
+    const [post] = await this.database.insert(posts).values(dto).returning()
     return post
   }
 
   list() {
-    return this.database.db.select().from(posts).orderBy(posts.id)
+    return this.database.select().from(posts).orderBy(posts.id)
   }
 
   async findOne(id: string) {
-    const [post] = await this.database.db
+    const [post] = await this.database
       .select()
       .from(posts)
       .where(eq(posts.id, id))
@@ -29,7 +30,7 @@ export class PostsService {
   }
 
   async update(id: string, dto: UpdatePostDto) {
-    const [post] = await this.database.db
+    const [post] = await this.database
       .update(posts)
       .set(dto)
       .where(eq(posts.id, id))
@@ -39,7 +40,7 @@ export class PostsService {
   }
 
   async remove(id: string) {
-    const [post] = await this.database.db
+    const [post] = await this.database
       .delete(posts)
       .where(eq(posts.id, id))
       .returning({ id: posts.id })

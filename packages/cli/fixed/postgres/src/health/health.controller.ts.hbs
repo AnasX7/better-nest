@@ -1,27 +1,37 @@
-import { Controller, Get, Inject, ServiceUnavailableException } from "@nestjs/common";
+import { Controller, Get, {{#if prisma}}Inject, {{/if}} ServiceUnavailableException } from "@nestjs/common";
+{{#if openapi}}
+import { ApiOperation, ApiServiceUnavailableResponse, ApiTags } from "@nestjs/swagger";
+{{/if}}
 {{#if sessions}}
 import { AllowAnonymous } from "@thallesp/nestjs-better-auth";
 {{/if}}
+{{#unless prisma}}
+import { InjectDrizzle } from '@nestjs/drizzle'
+import { sql } from 'drizzle-orm'
+{{/unless}}
 
-import { {{provider}} } from "../database/{{providerFile}}.js";
-{{#if standard}}
-import { SkipTransform } from '../common/decorators/skip-transform.decorator.js'
-{{/if}}
+import {{#unless prisma}}type {{/unless}}{ {{provider}} } from "../database/{{providerFile}}.js";
 
-{{#if standard}}
-@SkipTransform()
+{{#if openapi}}
+@ApiTags('Health')
 {{/if}}
 @Controller("health")
 export class HealthController {
-  constructor(@Inject({{provider}}) private readonly database: {{provider}}) {}
+  constructor({{#if prisma}}@Inject({{provider}}){{else}}@InjectDrizzle(){{/if}} private readonly database: {{provider}}) {}
 
 {{#if sessions}}
   @AllowAnonymous()
 {{/if}}
   @Get()
+{{#if openapi}}
+  @ApiOperation({ summary: 'Check readiness' })
+{{/if}}
+{{#if openapi}}
+  @ApiServiceUnavailableResponse({ description: "Database unavailable" })
+{{/if}}
   async health() {
     try {
-      await this.database.checkReadiness();
+      await this.database.{{#if prisma}}checkReadiness(){{else}}execute(sql`select 1`){{/if}};
     } catch {
       throw new ServiceUnavailableException("Database unavailable");
     }

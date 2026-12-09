@@ -1,5 +1,5 @@
 {{#if plugins}}
-import { {{#if admin}}admin, {{/if}}{{#if bearer}}bearer, {{/if}}{{#if jwt}}jwt, {{/if}} } from 'better-auth/plugins'
+import { {{#if openapi}}openAPI, {{/if}}{{#if organization}}organization, {{/if}}{{#if admin}}admin, {{/if}}{{#if bearer}}bearer, {{/if}}{{#if jwt}}jwt, {{/if}} } from 'better-auth/plugins'
 {{/if}}
 import { betterAuth } from 'better-auth'
 {{#if prisma}}
@@ -14,12 +14,35 @@ import type { PrismaClient } from '../database/generated/client.js'
 {{else}}
 import * as schema from '../database/schema/index.js'
 {{/if}}
+{{#if swaggerAuth}}
+import { referenceNonce } from '../common/openapi/auth-reference.js'
+{{/if}}
 import type { Env } from '../config/env.validation.js'
 
 export function createAuth(db: {{#if prisma}}PrismaClient{{else}}NodePgDatabase<typeof schema>{{/if}}, env: Env) {
   return betterAuth({
+    baseURL: env.BETTER_AUTH_URL,
+    basePath: '/api/auth',
+{{#if crossSubdomainCookies}}
+    trustedOrigins: env.BETTER_AUTH_TRUSTED_ORIGINS?.split(','),
+{{/if}}
+    secret: env.BETTER_AUTH_SECRET,
+{{#if prisma}}
+    database: prismaAdapter(db, { provider: 'postgresql' }),
+{{else}}
+    database: drizzleAdapter(db, { provider: 'pg', schema }),
+{{/if}}
+    emailAndPassword: { enabled: true },
 {{#if plugins}}
     plugins: [
+{{#if openapi}}
+      ...(env.NODE_ENV !== 'production' || env.ENABLE_DOCS
+        ? [openAPI({ {{#if scalar}}disableDefaultReference: true{{else}}get nonce() { return referenceNonce.getStore() }{{/if}} })]
+        : []),
+{{/if}}
+{{#if organization}}
+      organization(),
+{{/if}}
 {{#if admin}}
       admin(),
 {{/if}}
@@ -35,18 +58,6 @@ export function createAuth(db: {{#if prisma}}PrismaClient{{else}}NodePgDatabase<
     advanced: env.BETTER_AUTH_COOKIE_DOMAIN ? {
       crossSubDomainCookies: { enabled: true, domain: env.BETTER_AUTH_COOKIE_DOMAIN },
     } : undefined,
-{{/if}}
-    baseURL: env.BETTER_AUTH_URL,
-    basePath: '/api/auth',
-    secret: env.BETTER_AUTH_SECRET,
-{{#if crossSubdomainCookies}}
-    trustedOrigins: env.BETTER_AUTH_TRUSTED_ORIGINS?.split(','),
-{{/if}}
-    emailAndPassword: { enabled: true },
-{{#if prisma}}
-    database: prismaAdapter(db, { provider: 'postgresql' }),
-{{else}}
-    database: drizzleAdapter(db, { provider: 'pg', schema }),
 {{/if}}
   })
 }
