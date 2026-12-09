@@ -14,6 +14,7 @@ import path from 'node:path'
 import { configureFormatting, formattingIgnores } from './formatting'
 import { configurePreCommit } from './pre-commit'
 import { quickstart } from './quickstart'
+import { scaffoldWebApp } from './web-app'
 import { configureFullstack } from './fullstack-scaffold'
 import {
   installProjectSkills,
@@ -23,6 +24,7 @@ import {
 } from './agent-tools'
 
 export interface ScaffoldSettings {
+  paired?: boolean
   recipeVersion?: number
   projectName: string
   git: boolean
@@ -34,6 +36,7 @@ export interface ScaffoldSettings {
   hooks?: string
   docker?: string
   crossSubdomainCookies?: string
+  organization?: string
   jwt?: string
   admin?: string
   bearer?: string
@@ -109,7 +112,7 @@ export async function scaffoldNest(
     '--no-interactive',
     '--skip-skills',
   ]
-  if (!git || fullstack) args.push('--skip-git')
+  if (!git || fullstack || settings.paired) args.push('--skip-git')
   npm(args, false, api)
   await installProjectSkills(client, sessions, settings.orm, (args) =>
     npm(args, false),
@@ -128,77 +131,24 @@ export async function scaffoldNest(
   if (!/^\d+\.\d+\.\d+$/.test(pmVersion))
     throw new Error('Could not resolve the installed ' + pm + ' version')
   if (fullstack) {
-    // Both initializers run inside the staging directory. Only the workspace root owns Git and the lockfile.
-    if (start) {
-      npm(
-        [
-          'exec',
-          '--yes',
-          '--package=@tanstack/cli@latest',
-          '--',
-          'tanstack',
-          'create',
-          'web',
-          '--target-dir',
-          'apps/web',
-          '--framework',
-          'React',
-          '--blank',
-          '--deployment',
-          'nitro',
-          ...(settings.formatter ? [] : ['--toolchain', 'eslint']),
-          '--package-manager',
-          pm,
-          '--no-install',
-          '--no-git',
-          '--intent',
-          '--yes',
-        ],
-        false,
-      )
-      // This upstream template pin installs an invalid lru-cache for unstorage in npm workspaces.
-      const webManifest = path.join(stage, 'apps/web/package.json')
-      const web = JSON.parse(await readFile(webManifest, 'utf8'))
-      if (web.dependencies?.nitro === '3.0.260610-beta') {
-        const published = npm(['view', 'nitro@latest', 'version'], true).trim()
-        // Keep the tested Node adapter if the latest tag has moved to another major.
-        web.dependencies.nitro =
-          /^3\.\d+\.\d+(?:-[\w.-]+)?$/.test(published) &&
-          published !== web.dependencies.nitro
-            ? published
-            : '3.0.261103-rc'
-        await writeFile(webManifest, JSON.stringify(web, null, 2) + '\n')
-      }
-    } else {
-      const prefs = await mkdtemp(path.join(staging, 'next-preferences-'))
-      try {
-        npm(
-          [
-            'exec',
-            '--yes',
-            '--package=create-next-app@latest',
-            '--',
-            'create-next-app',
-            'apps/web',
-            '--yes',
-            '--ts',
-            '--app',
-            '--empty',
-            '--src-dir',
-            settings.formatter ? '--no-linter' : '--eslint',
-            '--use-' + pm,
-            '--skip-install',
-            '--disable-git',
-            '--no-agent-feedback',
-          ],
-          false,
-          stage,
-          { XDG_CONFIG_HOME: prefs, APPDATA: prefs },
-        )
-      } finally {
-        await rm(prefs, { recursive: true, force: true })
-      }
-    }
+    await scaffoldWebApp(
+      path.join(stage, 'apps/web'),
+      {
+        frontend: settings.frontend!,
+        pm,
+        formatter: settings.formatter ?? 'oxfmt',
+        sessions,
+        bearer: settings.bearer === 'yes',
+        backend: true,
+        posts: settings.posts === 'yes',
+        openapi: Boolean(settings.docs && settings.docs !== 'none'),
+        docker: settings.docker === 'yes',
+        admin: settings.admin === 'yes',
+        jwt: settings.jwt === 'yes',
+        organization: settings.organization === 'yes',
+      },
+      false,
+    )
     await configureFullstack(
       stage,
       projectName,
@@ -224,7 +174,6 @@ export async function scaffoldNest(
             : [],
       },
     )
-    if (git) execFileSync('git', ['init', '--quiet'], { cwd: stage })
   } else {
     pkg.betterNest = 'agent-first'
     pkg.packageManager = pm + '@' + pmVersion
@@ -233,6 +182,8 @@ export async function scaffoldNest(
       JSON.stringify(pkg, null, 2) + '\n',
     )
   }
+  if (git && (fullstack || settings.paired))
+    execFileSync('git', ['init', '--quiet'], { cwd: stage })
   if (settings.formatter) {
     const formatter = settings.formatter
     if (!['prettier', 'oxfmt'].includes(formatter))
@@ -307,11 +258,13 @@ export async function scaffoldNest(
       (settings.recipeVersion ?? 0) >= 23
         ? {
             prefix: '/api',
+            paired: settings.paired,
             responses: settings.responses,
             posts: settings.posts === 'yes',
             hooks: settings.hooks === 'yes',
             docker: settings.docker === 'yes',
             crossSubdomainCookies: settings.crossSubdomainCookies === 'yes',
+            organization: settings.organization === 'yes',
             jwt: settings.jwt === 'yes',
             admin: settings.admin === 'yes',
             bearer: settings.bearer === 'yes',

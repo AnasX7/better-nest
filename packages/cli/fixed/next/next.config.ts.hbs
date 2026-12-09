@@ -4,6 +4,7 @@ const config: NextConfig = {
 {{#if docker}}
   output: process.env.NEXT_OUTPUT === 'standalone' ? 'standalone' : undefined,
 {{/if}}
+{{#if backend}}
   async rewrites() {
     const origin = process.env.API_ORIGIN ?? "http://localhost:3001";
     return [
@@ -22,5 +23,6 @@ const config: NextConfig = {
 {{/if}}
     ];
   },
+{{/if}}
 };
 export default config;

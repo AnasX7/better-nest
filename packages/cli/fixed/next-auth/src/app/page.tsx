@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 
+import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { AuthForm } from '../features/auth/auth-form'
 
 export default function Home() {
@@ -12,10 +13,18 @@ export default function Home() {
       .catch(() => setHealth('API offline'))
   }, [])
   return (
-    <main>
-      <h1>Workspace</h1>
-      <p>{health}</p>
-      <AuthForm />
+    <main className="mx-auto max-w-lg p-6 md:py-16">
+      <Card>
+        <CardHeader>
+          <CardTitle>
+            <h1>Workspace</h1>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="grid gap-4">
+          <p>{health}</p>
+          <AuthForm />
+        </CardContent>
+      </Card>
     </main>
   )
 }

@@ -7,13 +7,13 @@ Register the database provider with the community Nest integration in src/auth/a
 ```ts
 BetterAuthModule.forRootAsync({
   imports: [DatabaseModule],
-  inject: [Database, ConfigService],
+  inject: [getDrizzleToken(), ConfigService],
   useFactory: (
     database: Database,
     config: ConfigService<{ env: Env }, true>,
   ) => {
     const env = config.get('env', { infer: true })
-    return { auth: createAuth(database.db, env) }
+    return { auth: createAuth(database, env) }
   },
 })
 ```

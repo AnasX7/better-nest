@@ -1,12 +1,7 @@
-import { {{#if standard}}BadRequestException, {{/if}}Module, {{#if zod}}StandardSchemaValidationPipe{{else}}ValidationPipe{{/if}} } from '@nestjs/common'
+import { Module, {{#if zod}}StandardSchemaValidationPipe{{else}}ValidationPipe{{/if}} } from '@nestjs/common'
 import { ConfigModule, ConfigService } from '@nestjs/config'
-import { APP_PIPE, APP_GUARD{{#if standard}}, APP_FILTER, APP_INTERCEPTOR{{/if}} } from '@nestjs/core'
+import { APP_PIPE, APP_GUARD } from '@nestjs/core'
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler'
-{{#if standard}}
-{{#unless zod}}
-import type { ValidationError } from 'class-validator'
-{{/unless}}
-{{/if}}
 import { LoggerModule } from 'nestjs-pino'
 
 import { AppController } from './app.controller.js'
@@ -14,30 +9,12 @@ import { AppService } from './app.service.js'
 {{#if sessions}}
 import { AuthModule } from './auth/auth.module.js'
 {{/if}}
-{{#if standard}}
-import { HttpExceptionFilter } from './common/filters/http-exception.filter.js'
-import { TransformInterceptor } from './common/interceptors/transform.interceptor.js'
-{{/if}}
 import { envSchema, type Env } from './config/env.validation.js'
 import { HealthModule } from './health/health.module.js'
 {{#if posts}}
 import { PostsModule } from './posts/posts.module.js'
 {{/if}}
 
-{{#if standard}}
-{{#unless zod}}
-function issues(errors: ValidationError[], prefix = ""): { field: string; message: string }[] {
-  return errors.flatMap((error) => {
-    const field = prefix ? prefix + "." + error.property : error.property;
-    return [
-      ...Object.values(error.constraints ?? {}).map((message) => ({ field, message })),
-      ...issues(error.children ?? [], field),
-    ];
-  });
-}
-
-{{/unless}}
-{{/if}}
 @Module({
   imports: [
     ConfigModule.forRoot({
@@ -75,40 +52,7 @@ function issues(errors: ValidationError[], prefix = ""): { field: string; messag
   providers: [
     AppService,
     { provide: APP_GUARD, useClass: ThrottlerGuard },
-{{#if standard}}
-    { provide: APP_FILTER, useClass: HttpExceptionFilter },
-    { provide: APP_INTERCEPTOR, useClass: TransformInterceptor },
-{{#if zod}}
-    {
-      provide: APP_PIPE,
-      useValue: new StandardSchemaValidationPipe({
-        exceptionFactory: (issues) =>
-          new BadRequestException({
-            message: "Validation failed",
-            errors: issues.map((issue) => ({
-              field: (issue.path ?? [])
-                .map((segment) => String(typeof segment === "object" ? segment.key : segment))
-                .join("."),
-              message: issue.message,
-            })),
-          }),
-      }),
-    },
-{{else}}
-    {
-      provide: APP_PIPE,
-      useValue: new ValidationPipe({
-        transform: true,
-        whitelist: true,
-        forbidNonWhitelisted: true,
-        exceptionFactory: (errors) =>
-          new BadRequestException({ message: "Validation failed", errors: issues(errors) }),
-      }),
-    },
-{{/if}}
-{{else}}
     { provide: APP_PIPE, {{#if zod}}useClass: StandardSchemaValidationPipe{{else}}useValue: new ValidationPipe({transform:true,whitelist:true,forbidNonWhitelisted:true}){{/if}} },
-{{/if}}
   ],
 })
 export class AppModule {}

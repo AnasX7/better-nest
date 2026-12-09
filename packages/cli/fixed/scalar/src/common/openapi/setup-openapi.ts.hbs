@@ -24,7 +24,21 @@ export function setupOpenApi(app: INestApplication) {
       "Content-Security-Policy",
       policy.replace(/(?:^|;)script-src [^;]*/, "") + ";script-src 'self' 'nonce-" + nonce + "'",
     );
-    apiReference({ url: "/openapi.json", nonce, withFastify: true, withDefaultFonts: false })(
+    apiReference({
+{{#if sessions}}
+      sources: [
+        { title: "Application API", slug: "api", url: "/openapi.json" },
+        { title: "Authentication", slug: "auth", url: "/api/auth/open-api/generate-schema" },
+      ],
+{{else}}
+      url: "/openapi.json",
+{{/if}}
+      nonce,
+{{#unless express}}
+      withFastify: true,
+{{/unless}}
+      withDefaultFonts: false,
+    })(
       req as never,
       res as never,
     );

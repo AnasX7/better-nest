@@ -27,6 +27,9 @@ CREATE TABLE "session" (
     "token" TEXT NOT NULL,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
+{{#if organization}}
+    "activeOrganizationId" TEXT,
+{{/if}}
     "ipAddress" TEXT,
     "userAgent" TEXT,
     "userId" TEXT NOT NULL,
@@ -101,4 +104,52 @@ CREATE TABLE "jwks" (
 
     CONSTRAINT "jwks_pkey" PRIMARY KEY ("id")
 );
+{{/if}}
+
+{{#if organization}}
+CREATE TABLE "invitation" (
+	"id" TEXT PRIMARY KEY NOT NULL,
+	"organizationId" TEXT NOT NULL,
+	"email" TEXT NOT NULL,
+	"role" TEXT,
+	"status" TEXT DEFAULT 'pending' NOT NULL,
+	"expiresAt" TIMESTAMP(3) NOT NULL,
+	"createdAt" TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP NOT NULL,
+	"inviterId" TEXT NOT NULL
+);
+
+CREATE TABLE "member" (
+	"id" TEXT PRIMARY KEY NOT NULL,
+	"organizationId" TEXT NOT NULL,
+	"userId" TEXT NOT NULL,
+	"role" TEXT DEFAULT 'member' NOT NULL,
+	"createdAt" TIMESTAMP(3) NOT NULL
+);
+
+CREATE TABLE "organization" (
+	"id" TEXT PRIMARY KEY NOT NULL,
+	"name" TEXT NOT NULL,
+	"slug" TEXT NOT NULL,
+	"logo" TEXT,
+	"createdAt" TIMESTAMP(3) NOT NULL,
+	"metadata" TEXT
+);
+
+CREATE UNIQUE INDEX "organization_slug_key" ON "organization"("slug");
+
+ALTER TABLE "invitation" ADD CONSTRAINT "invitation_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE "invitation" ADD CONSTRAINT "invitation_inviterId_fkey" FOREIGN KEY ("inviterId") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE "member" ADD CONSTRAINT "member_organizationId_fkey" FOREIGN KEY ("organizationId") REFERENCES "organization"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+ALTER TABLE "member" ADD CONSTRAINT "member_userId_fkey" FOREIGN KEY ("userId") REFERENCES "user"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+CREATE INDEX "invitation_organizationId_idx" ON "invitation" ("organizationId");
+
+CREATE INDEX "invitation_email_idx" ON "invitation" ("email");
+
+CREATE INDEX "member_organizationId_idx" ON "member" ("organizationId");
+
+CREATE INDEX "member_userId_idx" ON "member" ("userId");
 {{/if}}

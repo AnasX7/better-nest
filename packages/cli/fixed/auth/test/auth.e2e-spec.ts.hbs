@@ -43,7 +43,7 @@ describe('Better Auth', () => {
 
       expect(response.status).toBe(200)
       expect(me.status).toBe(200)
-      expect((await me.json()){{#if standard}}.data{{/if}}.email).toBe(email)
+      expect((await me.json()).email).toBe(email)
     }
   })
 {{#if bearer}}
@@ -58,7 +58,7 @@ describe('Better Auth', () => {
 
     expect(token).toBeTruthy()
     expect(me.status).toBe(200)
-    expect((await me.json()){{#if standard}}.data{{/if}}.email).toBe(email)
+    expect((await me.json()).email).toBe(email)
     expect(invalid.status).toBe(401)
   })
 {{/if}}
@@ -74,6 +74,26 @@ describe('Better Auth', () => {
     expect((await issued.json()).token.split('.')).toHaveLength(3)
     expect(jwks.status).toBe(200)
     expect((await jwks.json()).keys.length).toBeGreaterThan(0)
+  })
+{{/if}}
+{{#if organization}}
+
+  it('limits organization membership to its members', async () => {
+    const headers = { cookie: sessionCookie(signin), origin: readCliEnv().BETTER_AUTH_URL, 'content-type': 'application/json' }
+    const created = await fetch(url + '/api/auth/organization/create', {
+      method: 'POST', headers, body: JSON.stringify({ name: 'Studio', slug: randomUUID() }),
+    })
+    expect(created.status).toBe(200)
+    const { id } = await created.json()
+    const outsider = await fetch(url + '/api/auth/sign-up/email', {
+      method: 'POST', headers: { origin: headers.origin, 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Guest', email: randomUUID()+'@example.org', password: randomUUID() }),
+    })
+    expect(outsider.status).toBe(200)
+
+    const members = url + '/api/auth/organization/list-members?organizationId=' + id
+    expect((await fetch(members, {headers})).status).toBe(200)
+    expect((await fetch(members, {headers:{cookie:sessionCookie(outsider)}})).status).toBe(403)
   })
 {{/if}}
 {{#if admin}}

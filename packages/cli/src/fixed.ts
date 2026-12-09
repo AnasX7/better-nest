@@ -1,17 +1,9 @@
 import { execFileSync } from 'node:child_process'
-import {
-  copyFile,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rename,
-  rm,
-  writeFile,
-} from 'node:fs/promises'
+import { mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
-import Handlebars from 'handlebars'
+import { render } from './render-template'
+import { scaffoldWebApp } from './web-app'
 import { configureFormatting, formattingIgnores } from './formatting'
 import { configurePreCommit } from './pre-commit'
 import { configureFullstack } from './fullstack-scaffold'
@@ -26,14 +18,15 @@ import { quickstart } from './quickstart'
 
 interface FixedStack {
   projectName: string
+  paired?: boolean
   fullstack: boolean
   frontend: string
   http: string
   orm: string
   posts: boolean
-  responses: string
   bearer: boolean
   admin: boolean
+  organization: boolean
   jwt: boolean
   crossSubdomainCookies: boolean
   hooks: boolean
@@ -51,32 +44,6 @@ interface FixedStack {
 
 const templates = path.resolve(__dirname, '../fixed')
 
-async function render(
-  source: string,
-  dest: string,
-  context: Record<string, string | boolean>,
-) {
-  await mkdir(dest, { recursive: true })
-  for (const entry of await readdir(source, { withFileTypes: true })) {
-    const input = path.join(source, entry.name)
-    const output = path.join(
-      dest,
-      entry.name
-        .replace(/\.hbs$/, '')
-        .replace(/^env\.example$/, '.env.example')
-        .replace(/^dockerignore$/, '.dockerignore'),
-    )
-    if (entry.isDirectory()) await render(input, output, context)
-    else if (entry.name.endsWith('.hbs')) {
-      const template = Handlebars.compile(await readFile(input, 'utf8'), {
-        noEscape: true,
-        strict: true,
-      })
-      await writeFile(output, template(context))
-    } else await copyFile(input, output)
-  }
-}
-
 export async function scaffoldFixed(target: string, stack: FixedStack) {
   const { pm, formatter, http, fullstack, projectName } = stack
   const sessions = stack.auth === 'better-auth'
@@ -86,8 +53,13 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
   const openapi = stack.docs !== 'none'
   const zod = stack.validation === 'zod'
   const context = {
+    backend: true,
+    pairedWeb: false,
+    paired: Boolean(stack.paired),
+    network: projectName.replace(/-api$/, '') + '-apps',
     posts: stack.posts,
     admin: stack.admin,
+    organization: stack.organization,
     jwt: stack.jwt,
     bearer: stack.bearer,
     crossSubdomainCookies: stack.crossSubdomainCookies,
@@ -95,10 +67,16 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
     docker: stack.docker,
     dockerDb: stack.docker && postgres,
     randomEnv: sessions || (stack.docker && postgres),
-    standard: stack.responses === 'standard',
     fastify: http === 'fastify',
-    plugins: stack.admin || stack.bearer || stack.jwt,
-    clientPlugins: stack.admin || stack.jwt,
+    scalar: stack.docs === 'scalar',
+    swaggerAuth: stack.docs === 'swagger' && sessions,
+    plugins:
+      (openapi && sessions) ||
+      stack.admin ||
+      stack.bearer ||
+      stack.jwt ||
+      stack.organization,
+    clientPlugins: stack.admin || stack.jwt || stack.organization,
     sessions,
     postgres,
     prisma,
@@ -110,7 +88,7 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
     adapter: { express: 'Express', fastify: 'Fastify', node: 'Node' }[http]!,
     provider: prisma ? 'PrismaService' : 'Database',
     providerFile: prisma ? 'prisma.service' : 'database',
-    port: fullstack ? '3001' : '3000',
+    port: fullstack || stack.paired ? '3001' : '3000',
   }
   const versions: Record<string, string> = JSON.parse(
     await readFile(path.join(templates, 'versions.json'), 'utf8'),
@@ -143,15 +121,16 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
     const manager = pm + '@' + pmVersion
     for (const layer of [
       'api',
+      ...(!zod ? ['class-validator'] : []),
       ...(postgres
         ? ['postgres', stack.orm, stack.orm + '-' + authVariant]
         : ['no-database']),
-      ...(stack.responses === 'standard' ? ['responses'] : []),
       ...(stack.posts
         ? ['posts', 'posts-' + stack.orm, 'posts-' + stack.validation]
         : []),
       ...(sessions ? ['auth'] : []),
       ...(openapi ? [stack.docs] : []),
+      ...(context.swaggerAuth ? ['swagger-auth-docs'] : []),
     ])
       await render(path.join(templates, layer), api, context)
     const gen = 'prisma generate --config prisma7.config.ts'
@@ -208,7 +187,7 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
         'pino',
         'pino-http',
         '@nestjs/throttler',
-        http === 'fastify' ? '@fastify/helmet' : 'helmet',
+        ...(http === 'fastify' ? ['fastify', '@fastify/helmet'] : ['helmet']),
         'reflect-metadata',
         'rxjs',
         'zod',
@@ -217,7 +196,7 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
               'pg',
               ...(prisma
                 ? ['@prisma/client', '@prisma/adapter-pg']
-                : ['drizzle-orm']),
+                : ['drizzle-orm', '@nestjs/drizzle']),
             ]
           : []),
         ...(sessions
@@ -250,41 +229,24 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
     }
     await json(api, 'package.json', pkg)
     if (fullstack) {
-      for (const layer of [
-        stack.frontend,
-        stack.frontend + '-' + authVariant,
-        ...(sessions ? ['web-auth'] : []),
-        ...(start && stack.posts ? ['tanstack-start-posts'] : []),
-        ...(start && openapi ? ['tanstack-start-docs'] : []),
-      ])
-        await render(path.join(templates, layer), web, context)
-      await json(web, 'package.json', {
-        name: '@app/web',
-        type: 'module',
-        private: true,
-        scripts: {
-          dev: start ? 'vite dev --port 3000' : 'next dev',
-          build: start ? 'vite build && tsc --noEmit' : 'next build',
-          lint: 'oxlint src',
-        },
-        dependencies: deps(
-          'react',
-          'react-dom',
-          ...(start
-            ? ['@tanstack/react-start', '@tanstack/react-router', 'nitro']
-            : ['next']),
-          ...(sessions ? ['better-auth'] : []),
-        ),
-        devDependencies: deps(
-          '@types/react',
-          '@types/react-dom',
-          '@types/node',
-          'typescript',
-          'oxlint',
+      await scaffoldWebApp(
+        web,
+        {
+          frontend: stack.frontend,
+          pm,
           formatter,
-          ...(start ? ['vite', '@vitejs/plugin-react'] : []),
-        ),
-      })
+          sessions,
+          posts: stack.posts,
+          openapi,
+          docker: stack.docker,
+          admin: stack.admin,
+          jwt: stack.jwt,
+          organization: stack.organization,
+          bearer: stack.bearer,
+          backend: true,
+        },
+        true,
+      )
       await configureFullstack(
         stage,
         projectName,
@@ -491,13 +453,14 @@ export async function scaffoldFixed(target: string, stack: FixedStack) {
       ])
     }
     await rename(stage, target)
-    console.log(
-      'Created ' +
-        projectName +
-        ' from fixed templates. See ' +
-        path.join(target, 'README.md') +
-        ' to run it.',
-    )
+    if (!stack.paired)
+      console.log(
+        'Created ' +
+          projectName +
+          ' from fixed templates. See ' +
+          path.join(target, 'README.md') +
+          ' to run it.',
+      )
   } finally {
     await rm(stage, { recursive: true, force: true })
   }

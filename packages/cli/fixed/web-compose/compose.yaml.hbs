@@ -1,0 +1,18 @@
+services:
+  web:
+    build:
+      context: .
+{{#if pairedWeb}}
+      args:
+        API_ORIGIN: ${DOCKER_API_ORIGIN:-http://api:3001}
+    environment:
+      API_ORIGIN: ${DOCKER_API_ORIGIN:-http://api:3001}
+{{/if}}
+    ports:
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+{{#if pairedWeb}}
+networks:
+  default:
+    external: true
+    name: {{network}}
+{{/if}}

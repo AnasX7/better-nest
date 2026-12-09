@@ -13,6 +13,9 @@ import {
   Patch,
   Post,
 } from '@nestjs/common'
+{{#if openapi}}
+import { ApiOperation, ApiTags{{#if sessions}}, ApiUnauthorizedResponse{{/if}} } from '@nestjs/swagger'
+{{/if}}
 
 {{#if zod}}
 import { createPostSchema, type CreatePostDto } from './dto/create-post.dto.js'
@@ -23,26 +26,46 @@ import { UpdatePostDto } from './dto/update-post.dto.js'
 {{/if}}
 import { PostsService } from './posts.service.js'
 
+{{#if openapi}}
+@ApiTags('Posts')
+{{/if}}
+{{#if sessions}}
+{{#if openapi}}
+@ApiUnauthorizedResponse({ description: 'Sign-in required' })
+{{/if}}
+{{/if}}
 @Controller('posts')
 export class PostsController {
   constructor(@Inject(PostsService) private readonly posts: PostsService) {}
 
   @Post()
+{{#if openapi}}
+  @ApiOperation({ summary: 'Create a post' })
+{{/if}}
   create(@Body({{#if zod}}{ schema: createPostSchema }{{/if}}) dto: CreatePostDto) {
     return this.posts.create(dto)
   }
 
   @Get()
+{{#if openapi}}
+  @ApiOperation({ summary: 'List posts' })
+{{/if}}
   list() {
     return this.posts.list()
   }
 
   @Get(':id')
+{{#if openapi}}
+  @ApiOperation({ summary: 'Get a post' })
+{{/if}}
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.posts.findOne(id)
   }
 
   @Patch(':id')
+{{#if openapi}}
+  @ApiOperation({ summary: 'Update a post' })
+{{/if}}
   update(
     @Param('id', ParseUUIDPipe) id: string,
     @Body({{#if zod}}{ schema: updatePostSchema }{{/if}}) dto: UpdatePostDto,
@@ -55,6 +78,9 @@ export class PostsController {
   }
 
   @Delete(':id')
+{{#if openapi}}
+  @ApiOperation({ summary: 'Delete a post' })
+{{/if}}
   @HttpCode(204)
   async remove(@Param('id', ParseUUIDPipe) id: string) {
     await this.posts.remove(id)

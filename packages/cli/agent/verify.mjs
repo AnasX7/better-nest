@@ -100,6 +100,8 @@ async function checkApiDefaults(startScript, startEnv, greetingPath, standard) {
     '/docs',
     '/openapi.json',
     '/docs/swagger-ui.css',
+    '/api/auth/reference',
+    '/api/auth/open-api/generate-schema',
     '/docs-yaml',
     '/docs-json',
   ])
@@ -344,6 +346,43 @@ async function checkJwt(origin, enabled, session, query, apiOrigin = origin) {
   )
 }
 
+async function checkOrganization(origin, enabled, session, query) {
+  const tables = query(
+    "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name IN ('organization','invitation','member')",
+  )
+  assert.equal(
+    tables,
+    enabled ? '3' : '0',
+    'Organization tables must match the selection',
+  )
+  const endpoint = origin + '/api/auth/organization/'
+  const headers = {
+    cookie: session.cookie,
+    origin,
+    'content-type': 'application/json',
+  }
+  const created = await fetch(endpoint + 'create', {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({ name: 'Studio', slug: randomUUID() }),
+    redirect: 'error',
+  })
+  assert.equal(
+    created.status,
+    enabled ? 200 : 404,
+    'Organization creation must match the selection',
+  )
+  if (enabled) {
+    const org = await created.json()
+    const list = await fetch(endpoint + 'list', { headers })
+    assert.equal(list.status, 200)
+    assert.ok(
+      (await list.json()).some((item) => item.id === org.id),
+      'Expected the new organization in the member’s list',
+    )
+  }
+}
+
 async function checkAdmin(origin, enabled, session, query) {
   const columns =
     query(`SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public'
@@ -507,7 +546,11 @@ async function checkClient(config, handoff) {
         )
     }
   }
-  if (config.agent === 'other') return
+  if (
+    config.agent === 'other' ||
+    (config.arch === 'frontend-only' && !Object.keys(config.mcpServers).length)
+  )
+    return
   assert.ok(Object.hasOwn(files, config.agent), 'Unsupported agent in handoff.')
   const file = files[config.agent]
   const servers = parseServers(config.agent, await readFile(file, 'utf8'))
@@ -595,11 +638,82 @@ async function verify() {
           `Project settings differ from the confirmed handoff (${key}).`,
         )
   }
+  if (config.arch === 'frontend-only') {
+    assert.ok([33, 34].includes(config.recipeVersion))
+    assert.ok(['next', 'tanstack-start'].includes(config.frontend))
+    assert.ok(
+      (await lstat(lockfileFor(config.pm))).isFile(),
+      'Missing selected lockfile',
+    )
+    const json = async (file) => JSON.parse(await readFile(file, 'utf8'))
+    const legacyWorkspace = config.recipeVersion === 33
+    const manifest = await json('package.json')
+    if (legacyWorkspace) {
+      assert.deepEqual(manifest.workspaces, ['apps/web'])
+      assert.deepEqual(await readdir('apps'), ['web'])
+    } else {
+      assert.equal(manifest.workspaces, undefined)
+      assert.ok(!(await readdir('.')).includes('turbo.json'))
+    }
+    const web = legacyWorkspace ? path.resolve('apps/web') : process.cwd()
+    const pkg = await json(path.join(web, 'package.json'))
+    assert.ok(
+      pkg.dependencies[
+        config.frontend === 'next' ? 'next' : '@tanstack/react-start'
+      ],
+    )
+    assert.ok(
+      !pkg.dependencies['@nestjs/core'] &&
+        Boolean(pkg.dependencies['better-auth']) ===
+          Boolean(config.features?.sessions),
+    )
+    await json(path.join(web, 'components.json'))
+    await lstat(path.join(web, 'src/components/ui/card.tsx'))
+    if (config.install) {
+      if (config.fullVerify || process.argv.includes('--full')) {
+        const [manager, ...args] = frozenInstall(config.pm).split(' ')
+        execFileSync(manager, args, { stdio: 'inherit' })
+      }
+      runManager(config.pm, ['run', 'lint'], process.env, 'inherit', web)
+      runManager(config.pm, ['run', 'format:check'])
+      runManager(config.pm, ['run', 'build'])
+      const port = String(await availablePort())
+      const next = config.frontend === 'next'
+      const entry = next
+        ? createRequire(path.join(web, 'package.json')).resolve(
+            'next/dist/bin/next',
+          )
+        : '.output/server/index.mjs'
+      const child = spawn(
+        process.execPath,
+        [entry, ...(next ? ['start', '-p', port] : [])],
+        { cwd: web, env: { ...process.env, PORT: port }, stdio: 'inherit' },
+      )
+      try {
+        await waitUntil('frontend homepage', async () => {
+          if (child.exitCode !== null)
+            throw new Error('Web server exited before serving the homepage')
+          const r = await fetch('http://127.0.0.1:' + port).catch(() => null)
+          return r?.ok && r.headers.get('content-type')?.includes('text/html')
+        })
+      } finally {
+        child.kill()
+      }
+    } else
+      console.log('Dependencies and runtime checks are pending (--no-install).')
+    if (process.argv.includes('--finish')) await finishSetup()
+    return
+  }
   if (
     ![
       1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
-      22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32,
+      22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35,
     ].includes(config.recipeVersion) ||
+    (config.recipeVersion >= 33 &&
+      !(
+        config.organization === 'no' ||
+        (config.organization === 'yes' && config.auth === 'better-auth')
+      )) ||
     (config.recipeVersion >= 31 &&
       !(
         config.hooks === 'no' ||
@@ -682,6 +796,8 @@ async function verify() {
         stack.addons.push('admin')
       if (config.recipeVersion >= 28 && config.jwt === 'yes')
         stack.addons.push('jwt')
+      if (config.recipeVersion >= 33 && config.organization === 'yes')
+        stack.addons.push('organization')
       if (config.recipeVersion >= 29 && config.crossSubdomainCookies === 'yes')
         stack.addons.push('cross-subdomain-cookies')
       if (config.recipeVersion >= 30 && config.docker === 'yes')
@@ -1116,7 +1232,11 @@ async function exercise(config, manifest, focused = false) {
         ? []
         : prisma
           ? ['prisma', '@prisma/client', '@prisma/adapter-pg']
-          : ['drizzle-orm', 'drizzle-kit']),
+          : [
+              'drizzle-orm',
+              'drizzle-kit',
+              ...(config.recipeVersion >= 33 ? ['@nestjs/drizzle'] : []),
+            ]),
       'zod',
     ]
     if (prisma) {
@@ -1615,6 +1735,86 @@ async function exercise(config, manifest, focused = false) {
             ])
               assert.ok(!doc.paths[path], 'Unexpected OpenAPI path ' + path)
           }
+          if (config.recipeVersion >= 35) {
+            for (const route of [
+              '/api',
+              '/health',
+              ...(config.posts === 'yes'
+                ? ['/api/posts', '/api/posts/{id}']
+                : []),
+              ...(config.auth === 'better-auth' ? ['/api/me'] : []),
+            ]) {
+              for (const method of ['get', 'post', 'patch', 'delete']) {
+                const operation = doc.paths[route]?.[method]
+                if (operation)
+                  assert.ok(
+                    operation.tags?.length && operation.summary,
+                    'Label ' + method + ' ' + route,
+                  )
+              }
+            }
+            if (config.auth === 'better-auth') {
+              const authSpec = await request(
+                '/api/auth/open-api/generate-schema',
+              )
+              assert.equal(authSpec.status, 200)
+              assert.ok(
+                (await authSpec.json()).paths?.['/sign-in/email']?.post,
+                'Missing Better Auth sign-in documentation',
+              )
+              assert.equal(
+                await getStatus('/api/auth/reference'),
+                config.docs === 'swagger' ? 200 : 404,
+              )
+            }
+          }
+          if (config.recipeVersion >= 34) {
+            for (const route of [
+              '/health',
+              ...(config.auth === 'better-auth' ? ['/api/me'] : []),
+            ])
+              assert.ok(
+                doc.paths[route].get.responses['200'],
+                'Document the success response on ' + route,
+              )
+            const greeting = doc.paths['/api'].get
+            assert.ok(
+              greeting.parameters?.some(
+                (p) => p.in === 'query' && p.name === 'name' && !p.required,
+              ),
+              'Document the optional greeting name query in the compiled OpenAPI document',
+            )
+            if (config.db !== 'none')
+              assert.ok(
+                doc.paths['/health'].get.responses['503'],
+                'Document database readiness failures',
+              )
+            if (config.auth === 'better-auth')
+              assert.ok(
+                doc.paths['/api/me'].get.responses['401'],
+                'Document the session requirement',
+              )
+            if (config.posts === 'yes') {
+              for (const [route, method] of [
+                ['/api/posts', 'post'],
+                ['/api/posts/{id}', 'patch'],
+              ]) {
+                const operation = doc.paths[route]?.[method]
+                const body =
+                  operation?.requestBody?.content?.['application/json']?.schema
+                const model = body?.$ref
+                  ? doc.components?.schemas?.[body.$ref.split('/').pop()]
+                  : body
+                assert.ok(
+                  model?.properties?.title && model.properties.content,
+                  'Document the Posts request fields on ' +
+                    method +
+                    ' ' +
+                    route,
+                )
+              }
+            }
+          }
           if (standard) {
             const example = (route, status) => {
               const media =
@@ -1640,6 +1840,20 @@ async function exercise(config, manifest, focused = false) {
           const ui = await fetch(origin + '/docs')
           assert.equal(ui.status, 200)
           const html = await ui.text()
+          if (
+            config.recipeVersion >= 35 &&
+            config.docs === 'scalar' &&
+            config.auth === 'better-auth'
+          ) {
+            for (const source of [
+              '/openapi.json',
+              '/api/auth/open-api/generate-schema',
+            ])
+              assert.ok(
+                html.includes(source),
+                'Missing Scalar source ' + source,
+              )
+          }
           if (config.recipeVersion >= 22) {
             assert.equal(
               ui.headers.get('x-content-type-options'),
@@ -1751,6 +1965,13 @@ async function exercise(config, manifest, focused = false) {
         config.bearer,
         origin,
       )
+      if (config.recipeVersion >= 33)
+        await checkOrganization(
+          webOrigin,
+          config.organization === 'yes',
+          session,
+          query,
+        )
       if (config.recipeVersion >= 28)
         await checkJwt(webOrigin, config.jwt === 'yes', session, query, origin)
       if (config.recipeVersion >= 27)

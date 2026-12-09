@@ -2,7 +2,7 @@
 
 # Better Nest
 
-Build a NestJS API on its own or pair it with Next.js or TanStack Start in a Turborepo. Choose your stack in the terminal, or use the `/better-nest` skill in Codex.
+Scaffold a NestJS API, a standalone Next.js or TanStack Start app, or both. Choose your stack in the terminal, or use the `/better-nest` skill in Codex.
 
 [![npm version](https://img.shields.io/npm/v/create-better-nest)](https://www.npmjs.com/package/create-better-nest)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/AnasX7/better-nest/blob/v2.0.0/LICENSE)
@@ -39,11 +39,15 @@ npm run start:dev
 
 Visit [the greeting](http://localhost:3000/api) or [the health endpoint](http://localhost:3000/health).
 
+For a standalone frontend, run `bn new my-web --setup frontend-only` and select a framework. Both web starters use the shadcn CLI and require access to its registry.
+
+When you select both apps, choose **Separate Git repositories** or **Turborepo monorepo**. For example, `bn new shop --setup fullstack --layout separate` creates `shop/shop-api` and `shop/shop-web`. Each has its own Git history, lockfile, and startup instructions. The frontend on port 3000 proxies requests to the API on port 3001. Use `--layout turborepo` for a shared workspace.
+
 ## Scaffold modes
 
 | Mode            | Command                      | How it builds                                                                                                             |
 | --------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Fixed (default) | `bn new my-app`              | Generates from bundled templates with pinned dependencies.                                                                |
+| Fixed (default) | `bn new my-app`              | Uses bundled API and integration templates and a pinned shadcn CLI for the frontend.                                      |
 | Agent           | `bn new my-app --mode agent` | Uses official framework initializers and gives your coding agent the integration and verification steps for your choices. |
 
 ## Use the Codex skill
@@ -60,14 +64,14 @@ Open a new Codex chat in the parent folder and select `/better-nest`. Pick your 
 
 ## Stack choices
 
-|                | Options                                                                                                                      |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Layout         | Standalone Nest API or full-stack Turborepo with Next.js or TanStack Start                                                   |
-| HTTP adapter   | Fastify, Express, or native Node                                                                                             |
-| Database       | PostgreSQL with Drizzle or Prisma 7, or no database                                                                          |
-| Authentication | Optional Better Auth with PostgreSQL. Add bearer tokens, admin, JWT/JWKS, or cross-subdomain cookies.                        |
-| API            | Zod or class-validator, native or standardized responses, optional Swagger UI or Scalar, optional Posts CRUD with PostgreSQL |
-| Tooling        | npm, pnpm, or Bun. Oxlint with Oxfmt or Prettier. Optional Docker Compose and Husky pre-commit hooks.                        |
+|                | Options                                                                                                              |
+| -------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Layout         | Standalone API or frontend, or both apps in separate repositories or a Turborepo                                     |
+| HTTP adapter   | Fastify, Express, or native Node                                                                                     |
+| Database       | PostgreSQL with Drizzle or Prisma 7, or no database                                                                  |
+| Authentication | Optional Better Auth with PostgreSQL. Add bearer tokens, admin, organizations, JWT/JWKS, or cross-subdomain cookies. |
+| API            | Zod or class-validator, optional Swagger UI or Scalar, optional Posts CRUD with PostgreSQL                           |
+| Tooling        | npm, pnpm, or Bun. Oxlint with Oxfmt or Prettier. Optional Docker Compose and Husky pre-commit hooks.                |
 
 Every API includes Pino logging, Helmet, and global rate limiting. Run `bn --help` to see the flags for scripting your choices.
 

@@ -1,0 +1,7 @@
+import { z } from 'zod'
+
+export const createPostSchema = z.strictObject({
+  title: z.string().min(1).max(120){{#if openapi}}.meta({ example: 'Release notes' }){{/if}},
+  content: z.string().min(1){{#if openapi}}.meta({ example: 'Better Nest now supports separate repositories.' }){{/if}},
+})
+export type CreatePostDto = z.infer<typeof createPostSchema>
